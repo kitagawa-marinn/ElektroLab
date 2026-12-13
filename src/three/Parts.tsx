@@ -2,7 +2,8 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo, type ReactNode } from 'react';
 import { CatmullRomCurve3, Quaternion, TubeGeometry, Vector3 } from 'three';
 import { pinPosition } from '../sim/board';
-import type { LedColor, Part, PartProps } from '../sim/types';
+import { MODULE_PINS, type LedColor, type Part, type PartProps } from '../sim/types';
+import { ModuleBody, moduleTop } from './Modules';
 import { Label } from './labels';
 
 type V3 = [number, number, number];
@@ -17,7 +18,7 @@ export function bandColors(ohms: number): string[] {
   return [BAND[Math.floor(digits / 10)], BAND[digits % 10], BAND[mult], '#c9a227'];
 }
 
-function Tube({ points, radius, color, metal = false }: { points: V3[]; radius: number; color: string; metal?: boolean }) {
+export function Tube({ points, radius, color, metal = false }: { points: V3[]; radius: number; color: string; metal?: boolean }) {
   const key = points.join(';');
   const geo = useMemo(
     () => new TubeGeometry(new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'catmullrom', 0.25), 40, radius, 8, false),
@@ -30,7 +31,7 @@ function Tube({ points, radius, color, metal = false }: { points: V3[]; radius: 
   );
 }
 
-const legs = (from: V3, to: V3, color = '#c5cbd0') => <Tube points={[from, [from[0], (from[1] + to[1]) / 2, from[2]], to]} radius={0.09} color={color} metal />;
+export const legs = (from: V3, to: V3, color = '#c5cbd0') => <Tube points={[from, [from[0], (from[1] + to[1]) / 2, from[2]], to]} radius={0.09} color={color} metal />;
 
 function along(a: V3, b: V3) {
   const dir = new Vector3(b[0] - a[0], 0, b[2] - a[2]).normalize();
@@ -42,13 +43,16 @@ export interface PartViewProps {
   current?: number; // ampere
   voltage?: number;
   burned?: boolean;
+  powered?: boolean;
+  angle?: number;
+  screen?: { lines: string[]; backlight: boolean };
   selected?: boolean;
   positions?: V3[];
   onPick?: (e: ThreeEvent<MouseEvent>) => void;
   onPress?: (patch: PartProps) => void;
 }
 
-export function PartView({ part, current = 0, voltage = 0, burned, selected, positions, onPick, onPress }: PartViewProps) {
+export function PartView({ part, current = 0, voltage = 0, burned, powered, angle, screen, selected, positions, onPick, onPress }: PartViewProps) {
   const p = positions ?? part.pins.map(pinPosition);
   const [a, b] = p;
   const last = p[p.length - 1];
@@ -212,6 +216,9 @@ export function PartView({ part, current = 0, voltage = 0, burned, selected, pos
         <Tube points={zig} radius={0.07} color="#9a3b1b" />
       </>
     );
+  } else if (MODULE_PINS[part.type]) {
+    top = moduleTop(part.type);
+    body = <ModuleBody part={part} points={p} mid={mid} powered={powered} angle={angle} screen={screen} />;
   }
 
   return (

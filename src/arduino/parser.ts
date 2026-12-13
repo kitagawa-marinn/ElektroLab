@@ -1,6 +1,7 @@
-import { lex, SketchError, type Token } from './lexer';
+import { lex, SketchError, type Token } from './lexer.js';
 
-export type Type = 'void' | 'int' | 'uint' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String';
+export type Type = 'void' | 'int' | 'uint' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT';
+export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT'];
 
 export type Expr = { line: number; type?: Type } & (
   | { k: 'num'; v: number }
@@ -17,7 +18,7 @@ export type Expr = { line: number; type?: Type } & (
   | { k: 'list'; items: Expr[] }
 );
 
-export interface Declarator { name: string; size?: Expr | null; init?: Expr; line: number }
+export interface Declarator { name: string; size?: Expr | null; init?: Expr; args?: Expr[]; line: number }
 
 export type Stmt = { line: number } & (
   | { k: 'decl'; type: Type; isConst: boolean; isStatic: boolean; vars: Declarator[] }
@@ -35,18 +36,20 @@ export type Stmt = { line: number } & (
 );
 
 export interface Func { name: string; ret: Type; params: { type: Type; name: string }[]; body: Stmt[]; line: number }
-export interface Program { globals: Stmt[]; funcs: Map<string, Func> }
+export interface Program { globals: Stmt[]; funcs: Map<string, Func>; includes: Set<string> }
 
 const TYPE_WORDS: Record<string, Type> = {
   void: 'void', int: 'int', long: 'long', float: 'float', double: 'float', bool: 'bool', boolean: 'bool', byte: 'byte',
   char: 'char', String: 'String', short: 'int', word: 'uint', size_t: 'uint',
+  Servo: 'Servo', LiquidCrystal_I2C: 'LCD', DHT: 'DHT',
   uint8_t: 'byte', int8_t: 'int', int16_t: 'int', uint16_t: 'uint', int32_t: 'long', uint32_t: 'ulong',
 };
 const QUALIFIERS = ['const', 'static', 'volatile', 'unsigned', 'signed'];
 const PRECEDENCE = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='], ['<', '>', '<=', '>='], ['<<', '>>'], ['+', '-'], ['*', '/', '%']];
 
 export function parse(source: string): Program {
-  const toks = lex(source);
+  const includes = new Set<string>();
+  const toks = lex(source, includes);
   let pos = 0;
   const peek = (n = 0): Token => toks[Math.min(pos + n, toks.length - 1)];
   const next = () => toks[pos++] ?? toks[toks.length - 1];
@@ -179,6 +182,11 @@ export function parse(source: string): Program {
         d.size = is(']') ? null : expr();
         expect(']');
       }
+      if (OBJECT_TYPES.includes(spec.type) && eat('(')) {
+        d.args = [];
+        if (!is(')')) do d.args.push(expr()); while (eat(','));
+        expect(')');
+      }
       if (eat('=')) {
         if (eat('{')) {
           const items: Expr[] = [];
@@ -289,7 +297,7 @@ export function parse(source: string): Program {
     if (eat(';')) continue;
     if (!startsType()) throw new SketchError(`"${peek().v}" tidak boleh ada di luar fungsi`, line);
     const spec = typeSpec();
-    if (peek().t === 'id' && peek(1).v === '(') {
+    if (peek().t === 'id' && peek(1).v === '(' && !OBJECT_TYPES.includes(spec.type)) {
       const name = ident();
       expect('(');
       const params: Func['params'] = [];
@@ -305,5 +313,5 @@ export function parse(source: string): Program {
       funcs.set(name, { name, ret: spec.type, params, body: block(), line });
     } else globals.push(declaration(spec, line));
   }
-  return { globals, funcs };
+  return { globals, funcs, includes };
 }

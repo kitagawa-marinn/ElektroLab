@@ -4,6 +4,7 @@ import { compile } from '../src/arduino/interpreter';
 import { LESSONS, EMPTY_SKETCH, simulate } from '../src/lessons/lessons';
 import { solve } from '../src/sim/circuit';
 import { defaultPins, type Part } from '../src/sim/types';
+import { exportProject, importProject } from '../src/sim/io';
 
 const lesson = (id: string) => LESSONS.find((l) => l.id === id)!;
 const sketch = (setup: string, loop = '', globals = '') => `${globals}\nvoid setup(){ Serial.begin(9600); ${setup} }\nvoid loop(){ ${loop} delay(1000); }`;
@@ -84,5 +85,69 @@ describe('misi', () => {
   it('blink dengan delay salah ditolak', () => {
     const l = lesson('blink');
     expect(l.check!(l.solution.parts, l.solution.code.replaceAll('1000', '300')).ok).toBe(false);
+  });
+});
+
+describe('modul', () => {
+  const l = (id: string) => LESSONS.find((x) => x.id === id)!;
+  it('servo tanpa daya tidak bergerak', () => {
+    const parts = l('servo').solution.parts.filter((p) => !['pv', 'pg'].includes(p.id));
+    const r = simulate(parts, l('servo').solution.code, 2000);
+    expect(r.samples.at(-1)!.angles).toEqual([]);
+  });
+  it('pulseIn mengikuti jarak', () => {
+    const code = `${l('palang').starter.replace('void loop() {\n\n}', 'void loop() { Serial.println(jarak()); delay(500); }')}`
+      .replace('void setup() {', 'void setup() {\n  Serial.begin(9600);');
+    const m = new Machine(l('palang').solution.parts.map((p) => (p.type === 'ultrasonic' ? { ...p, props: { distance: 37 } } : p)), code);
+    m.step(100);
+    expect(m.error).toBeNull();
+    expect(m.serial).toBe('37\n');
+  });
+  it('DHT tanpa sambungan menghasilkan nan', () => {
+    const code = '#include <DHT.h>\nDHT dht(2, DHT11);\nvoid setup(){ Serial.begin(9600); float t = dht.readTemperature(); Serial.println(isnan(t)); }\nvoid loop(){}';
+    expect(output(code)).toBe('1\n');
+  });
+  it('library wajib di-include dan library asing ditolak', () => {
+    expect(() => compile('Servo s;\nvoid setup(){}\nvoid loop(){}')).toThrowError(/Servo\.h/);
+    expect(() => compile('#include <FastLED.h>\nvoid setup(){}\nvoid loop(){}')).toThrowError(/belum tersedia/);
+    expect(() => compile('#include <Servo.h>\nServo s;\nvoid setup(){ s.terbang(); }\nvoid loop(){}')).toThrowError(/tidak punya/);
+  });
+  it('sensor gas dan tanah memberi nilai analog', () => {
+    const parts: Part[] = [
+      { id: 'g', type: 'gas', pins: ['b:j1', 'b:j2', 'b:j3'], props: { gas: 0.5 } },
+      { id: 'v', type: 'wire', pins: ['ard:5V', 'b:h1'], props: {} },
+      { id: 'n', type: 'wire', pins: ['ard:GND1', 'b:h2'], props: {} },
+      { id: 'a', type: 'wire', pins: ['ard:A0', 'b:h3'], props: {} },
+    ];
+    const sol = solve(parts, defaultPins());
+    expect(sol.volt('ard:A0')).toBeCloseTo(2.5, 1);
+    expect(sol.warnings).toEqual([]);
+  });
+});
+
+describe('ekspor dan impor', () => {
+  it('semua contoh jawaban bisa diekspor lalu diimpor tanpa berubah hasilnya', () => {
+    for (const l of LESSONS) {
+      const back = importProject(exportProject({ lessonId: l.id, ...l.solution }));
+      expect(back.lessonId).toBe(l.id);
+      expect(back.parts.map((p) => [p.type, p.pins])).toEqual(l.solution.parts.map((p) => [p.type, p.pins]));
+      if (l.check) expect(l.check(back.parts, back.code).ok, l.id).toBe(true);
+    }
+  });
+  const file = (parts: unknown) => JSON.stringify({ app: 'elektrolab', version: 1, lessonId: 'led', code: '', parts });
+  it.each([
+    ['bukan JSON', 'halo'],
+    ['aplikasi lain', '{"app":"lain","version":1}'],
+    ['jenis tak dikenal', file([{ type: 'constructor', pins: ['b:a1', 'b:a2'], props: {} }])],
+    ['lubang tak ada', file([{ type: 'wire', pins: ['b:a1', 'b:z99'], props: {} }])],
+    ['lubang dipakai dua kali', file([{ type: 'wire', pins: ['b:a1', 'b:a1'], props: {} }])],
+    ['modul tidak berurutan', file([{ type: 'servo', pins: ['b:a1', 'b:a5', 'b:a9'], props: {} }])],
+    ['terlalu banyak', file(Array.from({ length: 151 }, () => ({ type: 'wire', pins: [], props: {} })))],
+  ])('menolak file: %s', (_name, text) => {
+    expect(() => importProject(text)).toThrow();
+  });
+  it('membatasi nilai dan membuang properti asing', () => {
+    const [part] = importProject(file([{ type: 'resistor', pins: ['b:a1', 'b:a2'], props: { ohms: -5, pressed: true, evil: 1, color: 'url(x)' } }])).parts;
+    expect(part.props).toEqual({ ohms: 1 });
   });
 });

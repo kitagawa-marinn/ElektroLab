@@ -38,6 +38,27 @@ const ITEMS: Item[] = [
   { id: 'ldr', name: 'LDR (sensor cahaya)', use: 'Resistor yang peka cahaya.',
     facts: [['Terang', 'hambatan kecil (ratusan Ω)'], ['Gelap', 'hambatan besar (ratusan kΩ)'], ['Rangkaian', 'pembagi tegangan dengan 10 kΩ']],
     tip: 'Nilai batas gelap tiap ruangan berbeda. Lihat angkanya di Serial Monitor dulu.', part: { type: 'ldr', pins: [-1, 1] } },
+  { id: 'servo', name: 'Motor servo', use: 'Motor yang bisa diarahkan ke sudut tertentu.',
+    facts: [['Sudut', '0–180°'], ['Kaki', 'SIG (jingga), VCC (merah), GND (cokelat)'], ['Kode', 'Servo.h: attach(), write()']],
+    tip: 'Servo asli yang besar butuh sumber daya sendiri, jangan hanya dari pin 5V Arduino.', part: { type: 'servo', pins: [-1, 0, 1] } },
+  { id: 'lcd', name: 'LCD 16x2 I2C', use: 'Layar dua baris, masing-masing 16 karakter.',
+    facts: [['Kaki', 'GND, VCC, SDA, SCL'], ['Arduino Uno', 'SDA di A4, SCL di A5'], ['Kode', 'LiquidCrystal_I2C.h']],
+    tip: 'Jangan lupa lcd.init() dan lcd.backlight(). Pada alat asli, alamatnya bisa 0x27 atau 0x3F.', part: { type: 'lcd', pins: [-1.5, -0.5, 0.5, 1.5] } },
+  { id: 'ultrasonic', name: 'Ultrasonik HC-SR04', use: 'Mengukur jarak dengan pantulan bunyi.',
+    facts: [['Jangkauan', '2–400 cm'], ['Kaki', 'VCC, TRIG, ECHO, GND'], ['Rumus', 'jarak (cm) = lama pulsa µs / 58']],
+    tip: 'Kirim pulsa 10 µs ke TRIG sebelum membaca ECHO dengan pulseIn().', part: { type: 'ultrasonic', pins: [-1.5, -0.5, 0.5, 1.5] } },
+  { id: 'dht', name: 'Suhu DHT11', use: 'Mengukur suhu dan kelembapan udara.',
+    facts: [['Suhu', '0–50 °C, ±2 °C'], ['Kelembapan', '20–90%'], ['Kode', 'DHT.h: readTemperature()']],
+    tip: 'Baca paling cepat sekali tiap detik.', part: { type: 'dht', pins: [-1, 0, 1] } },
+  { id: 'pir', name: 'Gerak PIR', use: 'Mendeteksi gerakan orang lewat panas tubuh.',
+    facts: [['Kaki', 'VCC, OUT, GND'], ['Keluaran', 'HIGH saat ada gerakan'], ['Kode', 'digitalRead()']],
+    tip: 'Sensor asli butuh waktu pemanasan sekitar satu menit.', part: { type: 'pir', pins: [-1, 0, 1] } },
+  { id: 'gas', name: 'Gas MQ-2', use: 'Mendeteksi asap dan gas mudah terbakar.',
+    facts: [['Kaki', 'VCC, GND, AO'], ['Keluaran', 'analog, naik saat gas bertambah'], ['Pemanas', 'boros arus, perlu pemanasan']],
+    tip: 'Ini alat belajar, bukan pengganti detektor gas bersertifikat.', part: { type: 'gas', pins: [-1, 0, 1] } },
+  { id: 'soil', name: 'Kelembapan tanah', use: 'Mengukur seberapa basah tanah.',
+    facts: [['Kaki', 'VCC, GND, AO'], ['Tanah kering', 'nilai analog tinggi'], ['Tanah basah', 'nilai analog rendah']],
+    tip: 'Elektrodanya cepat berkarat bila terus diberi daya. Nyalakan hanya saat membaca.', part: { type: 'soil', pins: [-1, 0, 1] } },
 ];
 
 function ColorCode() {
@@ -67,7 +88,9 @@ function ColorCode() {
 export function Catalog() {
   const [id, setId] = useState('led');
   const item = ITEMS.find((i) => i.id === id)!;
-  const view = id === 'arduino' ? { pos: [0, 30, 26], min: 12 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12 } : { pos: [6, 7, 10], min: 5 };
+  const view = id === 'arduino' ? { pos: [0, 30, 26], min: 12, y: 0 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
+    : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
+    : ['dht', 'pir', 'gas', 'soil'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
     <main className="catalog">
@@ -86,9 +109,10 @@ export function Catalog() {
               part={{ id: 'demo', type: item.part.type, pins: [], props: item.part.props ?? {} }}
               positions={item.part.pins.map((x, i) => [x, id === 'led' && i === 0 ? -2 : -1, 0])}
               current={id === 'led' ? 0.006 : 0}
+              powered screen={{ lines: ['Halo, ElektroLab', 'Suhu: 28.0 C'], backlight: true }}
             />
           )}
-          <OrbitControls autoRotate={!calm} autoRotateSpeed={1.2} target={[0, item.part ? 0.8 : 0, 0]} minDistance={view.min} maxDistance={80} />
+          <OrbitControls autoRotate={!calm} autoRotateSpeed={1.2} target={[0, view.y, 0]} minDistance={view.min} maxDistance={80} />
         </Canvas>
       </div>
       <article>

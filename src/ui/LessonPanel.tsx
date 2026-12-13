@@ -1,14 +1,28 @@
 import { useState } from 'react';
+import { useAccount } from '../account/account';
 import { LESSONS } from '../lessons/lessons';
 import { useStore } from '../store';
 
 export function LessonPanel() {
   const { lessonId, done, result, openLesson, checkAnswer, loadSolution } = useStore();
   const [hint, setHint] = useState<string | null>(null);
+  const { session, recorded, sending, record } = useAccount();
   const index = LESSONS.findIndex((l) => l.id === lessonId);
   const lesson = LESSONS[index];
   const next = LESSONS[index + 1];
   const graded = LESSONS.filter((l) => l.check);
+  const student = session?.role === 'siswa';
+  const isRecorded = recorded.includes(lessonId);
+  const status = sending[lessonId];
+  const send = () => {
+    const s = useStore.getState();
+    const work = s.work[s.lessonId];
+    if (work) void record(s.lessonId, work.parts, work.code);
+  };
+  const check = () => {
+    checkAnswer();
+    if (useStore.getState().result?.ok) send();
+  };
   return (
     <section className="panel lesson" aria-label="Materi dan tantangan">
       <label className="picker">
@@ -24,7 +38,7 @@ export function LessonPanel() {
       {lesson.theory.map((t) => <p key={t}>{t}</p>)}
       <ol>{lesson.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       <div className="row">
-        {lesson.check && <button className="btn primary" onClick={checkAnswer}>Cek jawaban</button>}
+        {lesson.check && <button className="btn primary" onClick={check}>Cek jawaban</button>}
         <button className="btn" onClick={() => setHint(hint === lesson.id ? null : lesson.id)} aria-expanded={hint === lesson.id}>Petunjuk</button>
       </div>
       {hint === lesson.id && <p className="hint">{lesson.hint}</p>}
@@ -34,7 +48,17 @@ export function LessonPanel() {
           {result.ok && next && <button className="btn" onClick={() => openLesson(next.id)}>Lanjut: {next.title}</button>}
         </div>
       )}
-      {lesson.check && (
+      {student && lesson.check && (isRecorded || status || done.includes(lessonId)) && (
+        <p className={isRecorded ? 'record good' : 'record'} role="status">
+          {isRecorded ? 'Sudah tercatat di rekap guru.'
+            : status?.state === 'kirim' ? 'Mengirim ke rekap guru…'
+            : status?.state === 'gagal' ? `Belum tercatat. ${status.message}`
+            : 'Selesai di komputer ini, tetapi belum tercatat di kelas.'}
+          {!isRecorded && status?.state !== 'kirim' && <button className="btn" onClick={check}>Kirim ke guru</button>}
+        </p>
+      )}
+      {/* siswa yang sudah masuk baru boleh melihat contoh setelah misinya tercatat */}
+      {lesson.check && (!student || isRecorded) && (
         <button className="ghost solution" onClick={() => { if (confirm('Ganti rangkaian dan kodemu dengan contoh jawaban?')) loadSolution(); }}>
           Lihat contoh jawaban
         </button>

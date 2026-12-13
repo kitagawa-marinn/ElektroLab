@@ -2,8 +2,8 @@
 import { useEffect, useMemo } from 'react';
 import { CanvasTexture, SRGBColorSpace } from 'three';
 
-export function Label({ text, position, size = 0.8, color = '#24313c', flat = true }: {
-  text: string; position: [number, number, number]; size?: number; color?: string; flat?: boolean;
+export function Label({ text, position, size = 0.8, color = '#24313c', flat = true, turn = 0 }: {
+  text: string; position: [number, number, number]; size?: number; color?: string; flat?: boolean; turn?: number;
 }) {
   const { texture, aspect } = useMemo(() => {
     const canvas = document.createElement('canvas');
@@ -24,7 +24,7 @@ export function Label({ text, position, size = 0.8, color = '#24313c', flat = tr
   }, [text, color]);
   useEffect(() => () => texture.dispose(), [texture]);
   return (
-    <mesh position={position} rotation={flat ? [-Math.PI / 2, 0, 0] : [0, 0, 0]} raycast={() => null}>
+    <mesh position={position} rotation={flat ? [-Math.PI / 2, 0, turn] : [0, 0, 0]} raycast={() => null}>
       <planeGeometry args={[size * aspect, size]} />
       <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
     </mesh>

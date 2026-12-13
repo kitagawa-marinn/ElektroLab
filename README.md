@@ -1,7 +1,13 @@
 # ElektroLab
 
 Platform web untuk belajar elektronika dan Arduino (SMP/SMA/SMK): rangkai komponen 3D di breadboard,
-tulis sketch, lalu lihat hasilnya. Semuanya berjalan di browser, tanpa server.
+tulis sketch, lalu lihat hasilnya. Simulasi berjalan di browser; akun kelas memakai satu fungsi server.
+
+- Komponen: kabel, resistor, LED, tombol, potensiometer, buzzer, LDR, servo, LCD 16x2 I2C,
+  ultrasonik HC-SR04, DHT11, PIR, gas MQ-2, dan kelembapan tanah.
+- 12 misi dengan penilaian otomatis dan meja bebas.
+- Ekspor dan impor rangkaian beserta kodenya sebagai file JSON.
+- Akun siswa (kode kelas, nama, PIN) dan rekap nilai untuk guru, bisa diunduh sebagai CSV.
 
 ## Menjalankan
 
@@ -9,22 +15,43 @@ Butuh Node.js 22 atau lebih baru.
 
 ```bash
 npm install
-npm run dev      # buka alamat yang tampil, biasanya http://localhost:5173
-npm test         # uji mesin simulasi dan semua misi
-npm run build    # hasil: dist/index.html (satu file, bisa dibuka langsung)
+npm run dev      # biasanya http://localhost:5173; data kelas hanya di memori
+npm test         # uji simulasi, semua misi, dan server kelas
+npm run build    # hasil: dist/index.html
 ```
 
-`dist/index.html` bisa diunggah ke hosting statis mana pun (Vercel, Netlify, GitHub Pages).
+`dist/index.html` bisa dibuka langsung tanpa server, tetapi menu Kelas tidak berfungsi di situ.
+
+## Deploy (Vercel)
+
+1. Hubungkan repo ke proyek Vercel. `api/kelas.ts` otomatis menjadi fungsi server.
+2. Buat Blob store dengan akses **private** dan sambungkan ke proyek, lalu deploy ulang.
+3. Buka `/api/kelas`. Jawaban `{"ok":true,...}` berarti penyimpanan bekerja.
+
+### Kuota
+
+Pada paket Hobby, Vercel Blob memberi 2.000 operasi tulis/daftar per bulan. Jika habis, penyimpanan
+tidak bisa diakses sampai 30 hari. Perkiraan kasar: satu kelas berisi 30 siswa yang menyelesaikan
+semua misi memakai sekitar 500 operasi. Untuk pemakaian banyak kelas, pindahkan `server/store.ts`
+ke database, atau naikkan paket. Batas permintaan di kode hanya berlaku per instance server.
 
 ## Isi proyek
 
 | Folder | Isi |
 |---|---|
-| `src/sim` | geometri breadboard dan analisis rangkaian (nodal) |
+| `src/sim` | geometri breadboard, analisis rangkaian (nodal), ekspor/impor |
 | `src/arduino` | lexer, parser, dan penerjemah sketch Arduino |
 | `src/lessons` | materi, contoh jawaban, dan penilaian otomatis |
 | `src/three` | model 3D (breadboard, Arduino, komponen) |
-| `src/ui` | panel misi, editor kode, inspektur, katalog |
+| `src/ui` | panel misi, editor kode, inspektur, katalog, halaman kelas |
+| `src/account` | sesi masuk dan panggilan ke server |
+| `server`, `api` | akun kelas, penilaian ulang, penyimpanan |
+
+## Data siswa
+
+Yang disimpan hanya nama kelas, nama guru, nama siswa, misi yang lulus beserta tanggalnya, dan
+hash sandi/PIN. Guru bisa menghapus satu siswa atau seluruh kelas. Minta siswa memakai nama
+panggilan atau nama depan saja.
 
 ## Menambah misi
 
@@ -34,13 +61,12 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 ## Batasan versi ini
 
 - Bahasa Arduino yang didukung: variabel, array 1 dimensi, `#define`, fungsi, `if`, `for`, `while`, `do`,
-  `switch`, `String` dasar, `Serial`, `tone`, `millis`, `map`, `random`.
-  Belum ada library (Servo, LCD), `struct`, `class`, pointer, atau interrupt.
-- Simulasi arus DC. Belum ada kapasitor, induktor, transistor, atau sensor digital.
+  `switch`, `String` dasar, `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`,
+  `LiquidCrystal_I2C`, dan `DHT`. Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
+- Simulasi arus DC. Belum ada kapasitor, induktor, transistor, atau motor DC.
+- Modul disederhanakan: sensor gas dan tanah hanya keluaran analog, LCD selalu 16x2 di A4/A5.
 - Pin `INPUT` yang tidak tersambung selalu terbaca `LOW` (di papan asli nilainya acak).
 - Tombol disederhanakan menjadi 2 kaki. Timing hanya perkiraan, tidak setara chip asli.
-- Progres disimpan di browser masing-masing. Belum ada akun atau dasbor guru.
-
-## Ide lanjutan
-
-Servo dan LCD, sensor ultrasonik, ekspor/impor rangkaian, akun siswa dan rekap nilai untuk guru.
+- Rekap guru menunjukkan rangkaian yang lulus uji, bukan bukti bahwa siswa mengerjakannya sendiri.
+  Contoh jawaban bisa dilihat tanpa masuk. Anggap sebagai catatan latihan, bukan nilai ujian.
+- Kata sandi guru dan PIN tidak bisa dipulihkan. PIN direset dengan menghapus siswa (nilainya ikut hilang).

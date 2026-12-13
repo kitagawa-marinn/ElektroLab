@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAccount } from './account/account';
 import { useStore } from './store';
 import { Catalog } from './ui/Catalog';
+import { ClassPage } from './ui/ClassPage';
 import { CodePanel } from './ui/CodePanel';
 import { LessonPanel } from './ui/LessonPanel';
 import { useBuzzerSound, useClock } from './ui/useSimulation';
@@ -9,10 +11,13 @@ import { Workbench } from './ui/Workbench';
 type Pane = 'lesson' | 'bench' | 'code';
 
 export function App() {
-  const [page, setPage] = useState<'lab' | 'catalog'>('lab');
+  const [page, setPage] = useState<'lab' | 'catalog' | 'class'>('lab');
   const [pane, setPane] = useState<Pane>('bench');
   const [muted, setMuted] = useState(false);
   const { running, run, stop } = useStore();
+  const session = useAccount((s) => s.session);
+  const refresh = useAccount((s) => s.refresh);
+  useEffect(() => { void refresh(); }, [refresh]);
   useClock();
   useBuzzerSound(muted);
   return (
@@ -25,7 +30,9 @@ export function App() {
         <nav aria-label="Halaman">
           <button aria-current={page === 'lab' ? 'page' : undefined} onClick={() => setPage('lab')}>Lab</button>
           <button aria-current={page === 'catalog' ? 'page' : undefined} onClick={() => setPage('catalog')}>Katalog</button>
+          <button aria-current={page === 'class' ? 'page' : undefined} onClick={() => setPage('class')}>Kelas</button>
         </nav>
+        {session && <span className="who">{session.name}</span>}
         {page === 'lab' && (
           <div className="actions">
             <button className="quiet" aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? 'Suara mati' : 'Suara nyala'}</button>
@@ -33,7 +40,7 @@ export function App() {
           </div>
         )}
       </header>
-      {page === 'catalog' ? <Catalog /> : (
+      {page === 'catalog' ? <Catalog /> : page === 'class' ? <ClassPage openLab={() => { setPane('bench'); setPage('lab'); }} /> : (
         <main className="lab" data-pane={pane}>
           <LessonPanel />
           <Workbench />

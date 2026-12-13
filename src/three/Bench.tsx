@@ -27,6 +27,9 @@ function Circuit() {
   const readings = useStore((s) => s.live.readings);
   const burned = useStore((s) => s.live.burned);
   const selected = useStore((s) => s.selected);
+  const powered = useStore((s) => s.live.powered);
+  const angles = useStore((s) => s.live.angles);
+  const screens = useStore((s) => s.live.screens);
   const tool = useStore((s) => s.tool);
   const picking = tool === 'select' || tool === 'delete';
   return (
@@ -36,6 +39,7 @@ function Circuit() {
         return (
           <PartView
             key={part.id} part={part} current={r?.i} voltage={r?.v} burned={burned.has(part.id)} selected={selected === part.id}
+            powered={powered.has(part.id)} angle={angles.get(part.id)} screen={screens.get(part.id)}
             // saat memasang komponen, klik diteruskan ke lubang di bawahnya
             onPick={picking ? (e) => { e.stopPropagation(); useStore.getState().clickPart(part.id); } : undefined}
             onPress={tool === 'select' ? (patch) => { useStore.getState().select(part.id); useStore.getState().patchPart(part.id, patch); } : undefined}

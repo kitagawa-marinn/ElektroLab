@@ -1,11 +1,22 @@
 // Papan virtual: menjalankan sketch dan menghitung rangkaian pada waktu simulasi.
-import { solve, type Solution } from '../sim/circuit';
-import { defaultPins, type Part, type PinState } from '../sim/types';
-import { compile, execute, type Host, type Run } from './interpreter';
-import { SketchError } from './lexer';
+import { solve, type Solution } from '../sim/circuit.js';
+import { defaultPins, type Part, type PinState } from '../sim/types.js';
+import { compile, execute, type Host, type Run } from './interpreter.js';
+import { SketchError } from './lexer.js';
 
 const STEP_US = 2; // perkiraan waktu satu perintah
 const MAX_STEPS = 20_000; // per panggilan step(), agar UI tidak macet
+
+let deadline = Infinity;
+/** Batas waktu nyata untuk penilaian di server. job harus sinkron. */
+export function withTimeLimit<T>(ms: number, job: () => T): T {
+  deadline = Date.now() + ms;
+  try {
+    return job();
+  } finally {
+    deadline = Infinity;
+  }
+}
 
 export class Machine {
   pins: PinState[] = defaultPins();
@@ -13,6 +24,11 @@ export class Machine {
   serial = '';
   time = 0; // mikrodetik
   error: SketchError | null = null;
+  /** sudut tiap komponen servo */
+  angles = new Map<string, number>();
+  private servos: { pin: number | null; angle: number }[] = [];
+  private screen = { lines: [' '.repeat(16), ' '.repeat(16)], col: 0, row: 0, ready: false, backlight: false };
+  private triggered = new Map<number, boolean>();
   private wake = 0;
   private toneEnd = new Map<number, number>();
   private program: Run | null = null;
@@ -53,6 +69,7 @@ export class Machine {
     let steps = 0;
     try {
       while (this.program && this.time < target) {
+        if (Date.now() > deadline) throw new SketchError('Program terlalu berat untuk dinilai', 0);
         if (this.wake > this.time) {
           this.time = Math.min(this.wake, target);
           this.expireTones();
@@ -75,6 +92,48 @@ export class Machine {
     this.time = Math.max(this.time, target);
     this.expireTones();
     this.solution();
+    this.moveServos();
+  }
+
+  private moveServos() {
+    const sol = this.solution();
+    for (const p of this.parts) {
+      if (p.type !== 'servo' || !sol.powered.has(p.id)) continue;
+      const signal = sol.net(p.pins[0]);
+      const servo = this.servos.find((s) => s.pin !== null && sol.net(pinHole(s.pin)) === signal);
+      if (servo) this.angles.set(p.id, servo.angle);
+      else if (!this.angles.has(p.id)) this.angles.set(p.id, 90);
+    }
+  }
+
+  /** isi layar tiap LCD yang menyala */
+  screens(): Map<string, { lines: string[]; backlight: boolean }> {
+    const sol = this.solution();
+    const out = new Map<string, { lines: string[]; backlight: boolean }>();
+    for (const p of this.parts) {
+      if (p.type !== 'lcd' || !sol.powered.has(p.id)) continue;
+      const wired = sol.net(p.pins[2]) === sol.net('ard:A4') && sol.net(p.pins[3]) === sol.net('ard:A5');
+      const show = wired && this.screen.ready;
+      out.set(p.id, { lines: show ? this.screen.lines : ['', ''], backlight: wired && this.screen.backlight });
+    }
+    return out;
+  }
+
+  private lcd(method: string, args: number[], text: string) {
+    const s = this.screen;
+    const blank = () => { s.lines = [' '.repeat(16), ' '.repeat(16)]; s.col = 0; s.row = 0; };
+    if (method === 'init' || method === 'begin') { blank(); s.ready = true; }
+    else if (method === 'clear') blank();
+    else if (method === 'home') { s.col = 0; s.row = 0; }
+    else if (method === 'backlight') s.backlight = true;
+    else if (method === 'noBacklight') s.backlight = false;
+    else if (method === 'setCursor') { s.col = Math.max(0, Math.trunc(args[0])); s.row = args[1] ? 1 : 0; }
+    else if (method === 'print') {
+      const line = s.lines[s.row];
+      const put = text.replace(/\n/g, '').slice(0, Math.max(0, 16 - s.col));
+      s.lines = s.lines.map((l, i) => (i === s.row ? line.slice(0, s.col) + put + line.slice(s.col + put.length) : l));
+      s.col += text.length;
+    }
   }
 
   private expireTones() {
@@ -105,6 +164,7 @@ export class Machine {
       digitalWrite: (p, v) => {
         const pin = this.pins[valid(p)];
         const value = v ? 1 : 0;
+        if (pin.mode === 'OUTPUT' && pin.value === 1 && !value) this.triggered.set(p, true);
         if (pin.mode === 'OUTPUT') this.update(p, { value, pwm: null, tone: null });
         else this.update(p, { mode: value ? 'INPUT_PULLUP' : 'INPUT' });
       },
@@ -129,6 +189,37 @@ export class Machine {
       noTone: (p) => this.stopTone(valid(p)),
       micros: () => this.time,
       print: (text) => { this.serial = (this.serial + text).slice(-4000); },
+      pulseIn: (p) => {
+        const sol = this.solution();
+        const net = sol.net(pinHole(valid(p)));
+        for (const part of this.parts) {
+          if (part.type !== 'ultrasonic' || !sol.powered.has(part.id) || sol.net(part.pins[2]) !== net) continue;
+          const trig = sol.net(part.pins[1]);
+          const source = [...this.triggered.keys()].find((t) => sol.net(pinHole(t)) === trig);
+          if (source === undefined) continue;
+          this.triggered.delete(source);
+          const cm = part.props.distance ?? 50;
+          return cm <= 400 ? Math.round(Math.max(2, cm) * 58.2) : 0;
+        }
+        return 0;
+      },
+      dht: (p) => {
+        const sol = this.solution();
+        const net = sol.net(pinHole(valid(p)));
+        const part = this.parts.find((q) => q.type === 'dht' && sol.powered.has(q.id) && sol.net(q.pins[1]) === net);
+        return part ? { temperature: part.props.temperature ?? 28, humidity: part.props.humidity ?? 60 } : null;
+      },
+      servoCreate: () => {
+        if (this.servos.length >= 12) throw new SketchError('Maksimal 12 servo', 0);
+        return this.servos.push({ pin: null, angle: 90 }) - 1;
+      },
+      servoAttach: (h, pin) => { this.servos[h].pin = pin === null ? null : valid(pin); },
+      servoWrite: (h, angle) => {
+        this.servos[h].angle = Math.max(0, Math.min(180, Math.trunc(angle) || 0));
+        this.moveServos();
+      },
+      servoRead: (h) => ({ angle: this.servos[h].angle, attached: this.servos[h].pin !== null }),
+      lcd: (method, args, text) => this.lcd(method, args, text),
     };
   }
 }

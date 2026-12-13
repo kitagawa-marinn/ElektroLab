@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { useCode, useStore } from '../store';
 
-const TOKEN = /(\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A[0-5]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
+const TOKEN = /(#[^\n]*|\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|Servo|LiquidCrystal_I2C|DHT|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|pulseIn|isnan|DHT11|DHT22|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A[0-5]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
 const KINDS = ['c', 's', 'k', 'f', 'n'];
 
 function highlight(code: string) {

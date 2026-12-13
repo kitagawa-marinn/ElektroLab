@@ -1,7 +1,7 @@
 // Analisis simpul (nodal). Semua sumber dimodelkan sebagai sumber arus Norton
 // sehingga rangkaian korslet pun tetap bisa dihitung.
-import { stripKey } from './board';
-import { LED_VF, ldrOhms, type Part, type PinState } from './types';
+import { stripKey } from './board.js';
+import { LED_VF, ldrOhms, PART_NAME, type Part, type PartType, type PinState } from './types.js';
 
 const GND = 'ard:GND';
 const GMIN = 1e-9;
@@ -14,11 +14,37 @@ export const R_BUZZER = 200;
 
 export interface Reading { v: number; i: number; peak: number }
 
+/** modul: kaki daya, beban, tegangan minimum, dan (bila ada) kaki keluaran analog/digital */
+const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number; min: number; out?: number }>> = {
+  servo: { vcc: 1, gnd: 2, load: 500, min: 4.4 },
+  lcd: { vcc: 1, gnd: 0, load: 250, min: 4.4 },
+  ultrasonic: { vcc: 0, gnd: 3, load: 330, min: 4.4, out: 2 },
+  dht: { vcc: 0, gnd: 2, load: 5000, min: 3 },
+  pir: { vcc: 0, gnd: 2, load: 5000, min: 4.4, out: 1 },
+  gas: { vcc: 0, gnd: 1, load: 100, min: 4.4, out: 2 },
+  soil: { vcc: 0, gnd: 1, load: 1000, min: 3, out: 2 },
+};
+const R_OUT = 200;
+
+/** tegangan keluaran sensor sebagai bagian dari VCC */
+function outputLevel(part: Part): number {
+  switch (part.type) {
+    case 'pir': return part.props.motion ? 1 : 0;
+    case 'gas': return 0.05 + (part.props.gas ?? 0.2) * 0.9;
+    case 'soil': return 1 - (part.props.moisture ?? 0.5) * 0.8;
+    default: return 0; // ECHO ultrasonik dibaca lewat pulseIn()
+  }
+}
+
 export interface Solution {
   volt: (holeId: string) => number;
   /** arus & tegangan tiap komponen; arah positif dari pins[0] ke pins[1] */
   parts: Map<string, Reading>;
   warnings: string[];
+  /** modul yang mendapat daya */
+  powered: ReadonlySet<string>;
+  /** nama jaringan listrik sebuah lubang; dua lubang tersambung bila namanya sama */
+  net: (holeId: string) => string;
 }
 
 function gauss(A: number[][], b: number[]): number[] {
@@ -81,9 +107,16 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
   const pinName = (n: number) => (n < 14 ? `D${n}` : `A${n - 14}`);
   const partBranches: { part: Part; branch: Branch; index: number }[] = [];
   const leds: { part: Part; a: number; b: number }[] = [];
+  const modules: { part: Part; vcc: number; gnd: number; out: number | null; spec: NonNullable<(typeof MODULES)[PartType]> }[] = [];
   for (const part of parts) {
     if (part.type === 'wire') continue;
     const n = part.pins.map(hole);
+    const spec = MODULES[part.type];
+    if (spec) {
+      fixed.push({ a: n[spec.vcc], b: n[spec.gnd], g: 1 / spec.load, j: 0 });
+      modules.push({ part, vcc: n[spec.vcc], gnd: n[spec.gnd], out: spec.out === undefined ? null : n[spec.out], spec });
+      continue;
+    }
     const push = (a: number, b: number, r: number, idx = 0) => {
       const branch = { a, b, g: 1 / r, j: 0 };
       fixed.push(branch);
@@ -112,6 +145,8 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
 
   const slices: { weight: number; V: number[]; branches: Map<string, { i: number; v: number }> }[] = [];
   const supplyI = new Map<string, number>();
+  const powered = new Set<string>();
+  const reversed = new Set<PartType>();
   const pinI = new Map<number, number>();
 
   for (let s = 0; s + 1 < times.length; s++) {
@@ -133,6 +168,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
 
     const on = leds.map(() => false);
     let V: number[] = [];
+    const supplyV = modules.map(() => 0); // tegangan daya modul (0 = mati)
     const vAt = (i: number) => (i < 0 ? 0 : V[i] ?? 0);
     for (let iter = 0; iter < 60; iter++) {
       const size = index.size;
@@ -154,7 +190,17 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
           stamp({ a: led.a, b: led.b, g: 1 / R_LED, j: -vf / R_LED });
         }
       });
+      modules.forEach((m, k) => {
+        if (supplyV[k] && m.out !== null)
+          stamp({ a: m.out, b: m.gnd, g: 1 / R_OUT, j: -(outputLevel(m.part) * supplyV[k]) / R_OUT });
+      });
       V = gauss(A, rhs);
+      let changed = false;
+      modules.forEach((m, k) => {
+        const across = vAt(m.vcc) - vAt(m.gnd);
+        const now = across >= m.spec.min ? Math.round(across * 10) / 10 : 0;
+        if (now !== supplyV[k]) { supplyV[k] = now; changed = true; }
+      });
       // ubah satu LED yang paling "salah" lalu hitung ulang
       let worst = -1, worstErr = 1e-6;
       leds.forEach((led, k) => {
@@ -162,8 +208,8 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
         const bad = on[k] ? -err : err;
         if (bad > worstErr) { worst = k; worstErr = bad; }
       });
-      if (worst < 0) break;
-      on[worst] = !on[worst];
+      if (worst >= 0) on[worst] = !on[worst];
+      else if (!changed) break;
     }
 
     const current = ({ a, b, g, j }: Branch) => g * (vAt(a) - vAt(b)) + j;
@@ -175,6 +221,12 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       const v = vAt(led.a) - vAt(led.b);
       const vf = LED_VF[led.part.props.ledColor ?? 'merah'];
       readings.set(led.part.id, { v, i: on[k] ? (v - vf) / R_LED : 0 });
+    });
+    modules.forEach((m, k) => {
+      const v = vAt(m.vcc) - vAt(m.gnd);
+      readings.set(m.part.id, { v, i: v / m.spec.load });
+      if (supplyV[k]) powered.add(m.part.id);
+      if (v < -3) reversed.add(m.part.type);
     });
     supplies.forEach((sup, k) => {
       const out = -current(fixed[k]);
@@ -211,6 +263,8 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
   for (const [pin, amps] of pinI)
     if (amps > 0.04) warnings.push(`Pin ${pinName(pin)} mengalirkan ${Math.round(amps * 1000)} mA (batas 40 mA). Tambahkan resistor.`);
 
+  for (const type of reversed) warnings.push(`${PART_NAME[type]} terpasang terbalik: VCC dan GND tertukar.`);
+
   const volt = (id: string) => {
     const root = find(stripKey(id));
     if (root === gndRoot) return 0;
@@ -218,5 +272,5 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     if (n === undefined) return 0;
     return slices.reduce((acc, s) => acc + (s.V[n] ?? 0) * s.weight, 0);
   };
-  return { volt, parts: result, warnings };
+  return { volt, parts: result, warnings, powered, net: (id) => find(stripKey(id)) };
 }

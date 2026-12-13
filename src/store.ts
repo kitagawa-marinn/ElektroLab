@@ -1,25 +1,26 @@
 import { create } from 'zustand';
+import { profileOf, readSession } from './account/saved';
 import { Machine } from './arduino/machine';
 import { SketchError } from './arduino/lexer';
 import { LESSONS, type CheckResult } from './lessons/lessons';
 import { type Reading } from './sim/circuit';
 import { describePin } from './sim/board';
-import type { LedColor, Part, PartProps, PartType } from './sim/types';
+import { COLS } from './sim/board';
+import { exportProject, importProject, MAX_CODE, MAX_PARTS } from './sim/io';
+import { DEFAULT_PROPS, MODULE_PINS, PART_NAME, PIN_COUNT, type LedColor, type Part, type PartProps, type PartType } from './sim/types';
+
+export { PART_NAME };
 
 export type Tool = 'select' | 'delete' | PartType;
-export const PIN_COUNT: Record<PartType, number> = { wire: 2, resistor: 2, led: 2, button: 2, pot: 3, buzzer: 2, ldr: 2 };
-export const PART_NAME: Record<PartType, string> = {
-  wire: 'Kabel', resistor: 'Resistor', led: 'LED', button: 'Tombol', pot: 'Potensiometer', buzzer: 'Buzzer', ldr: 'Sensor cahaya',
-};
 export const WIRE_COLORS = ['#d6342c', '#1f252b', '#e9a400', '#1f6fd1', '#2b8a3e', '#f4f4f0'];
 
 interface Workspace { parts: Part[]; code: string }
 interface Saved { lessonId: string; work: Record<string, Workspace>; done: string[] }
 
-const KEY = 'elektrolab-v1';
-function load(): Saved {
+const keyOf = (profile: string) => (profile ? `elektrolab-v1:${profile}` : 'elektrolab-v1');
+function load(profile: string): Saved {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(keyOf(profile));
     if (raw) return JSON.parse(raw) as Saved;
   } catch { /* penyimpanan tidak tersedia */ }
   return { lessonId: 'led', work: {}, done: [] };
@@ -31,15 +32,20 @@ export interface Live {
   volt: (id: string) => number;
   warnings: string[];
   burned: ReadonlySet<string>;
+  powered: ReadonlySet<string>;
+  angles: ReadonlyMap<string, number>;
+  screens: ReadonlyMap<string, { lines: string[]; backlight: boolean }>;
   serial: string;
   led13: number;
   seconds: number;
 }
-const IDLE: Live = { readings: new Map(), volt: () => 0, warnings: [], burned: new Set(), serial: '', led13: 0, seconds: 0 };
+const IDLE: Live = { readings: new Map(), volt: () => 0, warnings: [], burned: new Set(), powered: new Set(), angles: new Map(), screens: new Map(), serial: '', led13: 0, seconds: 0 };
 
 let machine: Machine | null = null;
 
 interface State extends Saved {
+  /** '' untuk tamu, atau pengenal akun siswa */
+  profile: string;
   tool: Tool;
   pending: string[];
   hover: string | null;
@@ -72,9 +78,15 @@ interface State extends Saved {
   loadSolution(): void;
   clearBoard(): void;
   resetView(): void;
+  exportFile(): { name: string; text: string };
+  importFile(text: string): void;
+  switchProfile(profile: string, done: string[]): void;
+  mergeDone(done: string[]): void;
 }
 
-const saved = load();
+const withWork = (s: Saved): Saved => ({ ...s, work: { ...s.work, [s.lessonId]: s.work[s.lessonId] ?? fresh(s.lessonId) } });
+const firstProfile = profileOf(readSession());
+const saved = withWork(load(firstProfile));
 
 export const useStore = create<State>((set, get) => {
   const work = () => get().work[get().lessonId] ?? fresh(get().lessonId);
@@ -87,7 +99,7 @@ export const useStore = create<State>((set, get) => {
 
   return {
     ...saved,
-    work: { ...saved.work, [saved.lessonId]: saved.work[saved.lessonId] ?? fresh(saved.lessonId) },
+    profile: firstProfile,
     tool: 'select', pending: [], hover: null, selected: null,
     ohms: 220, ledColor: 'merah', wireColor: WIRE_COLORS[0],
     running: false, live: IDLE, codeError: null, result: null, notice: null, viewReset: 0,
@@ -100,15 +112,16 @@ export const useStore = create<State>((set, get) => {
       const { tool, pending, ohms, ledColor, wireColor } = get();
       if (tool === 'select' || tool === 'delete') return set({ selected: null });
       const parts = work().parts;
+      if (parts.length >= MAX_PARTS) return set({ notice: `Papan sudah penuh (maksimal ${MAX_PARTS} komponen).` });
       const used = new Set(parts.flatMap((p) => p.pins));
       const need = PIN_COUNT[tool];
       let pins: string[];
-      if (tool === 'pot') {
-        // potensiometer menempati tiga lubang berurutan
-        if (!id.startsWith('b:')) return set({ notice: 'Potensiometer harus dipasang di baris a–j.' });
+      if (MODULE_PINS[tool]) {
+        // modul menempati beberapa lubang berurutan dalam satu baris
+        if (!id.startsWith('b:')) return set({ notice: `${PART_NAME[tool]} harus dipasang di baris a–j.` });
         const col = Number(id.slice(3));
-        if (col > 28) return set({ notice: 'Butuh tiga kolom. Pilih kolom 1–28.' });
-        pins = [0, 1, 2].map((k) => `b:${id[2]}${col + k}`);
+        if (col > COLS - need + 1) return set({ notice: `Butuh ${need} kolom. Pilih kolom 1–${COLS - need + 1}.` });
+        pins = Array.from({ length: need }, (_, k) => `b:${id[2]}${col + k}`);
       } else {
         if (pending.includes(id)) return set({ pending: [], notice: null });
         pins = [...pending, id];
@@ -118,7 +131,7 @@ export const useStore = create<State>((set, get) => {
       if (pins.length < need) return set({ pending: pins, notice: null });
       const props: PartProps =
         tool === 'resistor' ? { ohms } : tool === 'led' ? { ledColor } : tool === 'wire' ? { color: wireColor }
-        : tool === 'pot' ? { pos: 0.5 } : tool === 'ldr' ? { light: 0.7 } : {};
+        : { ...DEFAULT_PROPS[tool] };
       save({ parts: [...parts, { id: newId(), type: tool, pins, props }] });
       set({ pending: [], notice: null });
     },
@@ -142,7 +155,7 @@ export const useStore = create<State>((set, get) => {
     releaseButtons: () => {
       for (const p of work().parts) if (p.type === 'button' && p.props.pressed) get().patchPart(p.id, { pressed: false });
     },
-    setCode: (code) => { save({ code }); set({ codeError: null }); },
+    setCode: (code) => { save({ code: code.slice(0, MAX_CODE) }); set({ codeError: null }); },
 
     run: () => {
       try {
@@ -168,6 +181,7 @@ export const useStore = create<State>((set, get) => {
       set({
         live: {
           readings: sol.parts, volt: sol.volt, warnings: sol.warnings, burned: new Set(machine.burned),
+          powered: sol.powered, angles: new Map(machine.angles), screens: machine.screens(),
           serial: machine.serial, led13: p13.mode === 'OUTPUT' ? p13.pwm ?? p13.value : 0, seconds: machine.time / 1e6,
         },
         codeError: machine.error ? { line: machine.error.line, message: machine.error.message } : get().codeError,
@@ -193,18 +207,45 @@ export const useStore = create<State>((set, get) => {
     },
     clearBoard: () => { get().stop(); save({ parts: [] }); set({ selected: null, pending: [] }); },
     resetView: () => set({ viewReset: get().viewReset + 1 }),
+    exportFile: () => ({
+      name: `elektrolab-${get().lessonId}.json`,
+      text: exportProject({ lessonId: get().lessonId, ...work() }),
+    }),
+    switchProfile: (profile, done) => {
+      if (profile !== get().profile) {
+        get().stop();
+        clearTimeout(timer);
+        persist(get());
+        const next = withWork(load(profile));
+        set({ ...next, profile, pending: [], selected: null, result: null, codeError: null, notice: null });
+      }
+      get().mergeDone(done);
+    },
+    mergeDone: (done) => set({ done: [...new Set([...get().done, ...done])] }),
+    importFile: (text) => {
+      try {
+        const project = importProject(text);
+        const known = LESSONS.some((l) => l.id === project.lessonId);
+        get().openLesson(known ? project.lessonId : 'bebas');
+        save({ parts: project.parts, code: project.code });
+        set({ notice: 'Rangkaian berhasil diimpor.' });
+      } catch (err) {
+        set({ notice: `Impor gagal: ${(err as Error).message}` });
+      }
+    },
   };
 });
 
 let timer: ReturnType<typeof setTimeout> | undefined;
+function persist(s: State) {
+  try {
+    localStorage.setItem(keyOf(s.profile), JSON.stringify({ lessonId: s.lessonId, work: s.work, done: s.done }));
+  } catch { /* penyimpanan penuh atau diblokir */ }
+}
 useStore.subscribe((s, prev) => {
   if (s.work === prev.work && s.done === prev.done && s.lessonId === prev.lessonId) return;
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ lessonId: s.lessonId, work: s.work, done: s.done }));
-    } catch { /* penyimpanan penuh atau diblokir */ }
-  }, 300);
+  timer = setTimeout(() => persist(s), 300);
 });
 
 const EMPTY: Part[] = [];

@@ -1,6 +1,6 @@
-import { Machine } from '../arduino/machine';
-import { SketchError } from '../arduino/lexer';
-import type { Part, PartProps, PartType } from '../sim/types';
+import { Machine } from '../arduino/machine.js';
+import { SketchError } from '../arduino/lexer.js';
+import type { Part, PartProps, PartType } from '../sim/types.js';
 
 export interface CheckResult { ok: boolean; message: string }
 
@@ -29,7 +29,7 @@ void loop() {
 const ok = (message: string): CheckResult => ({ ok: true, message });
 const no = (message: string): CheckResult => ({ ok: false, message });
 
-interface Sample { t: number; mA: Map<string, number>; buzzer: boolean }
+interface Sample { t: number; mA: Map<string, number>; buzzer: boolean; angles: number[]; screen: string }
 
 /** Menjalankan rangkaian tanpa tampilan, dipakai untuk menilai jawaban. */
 export function simulate(parts: Part[], code: string, ms: number, every = 50) {
@@ -45,7 +45,9 @@ export function simulate(parts: Part[], code: string, ms: number, every = 50) {
       if (p.type === 'led') mA.set(p.id, (r?.i ?? 0) * 1000);
       if (p.type === 'buzzer' && (r?.v ?? 0) > 1.5) buzzer = true;
     }
-    samples.push({ t, mA, buzzer });
+    const angles = [...m.angles.values()];
+    const screen = [...m.screens().values()].flatMap((s) => (s.backlight ? s.lines : [])).join('\n');
+    samples.push({ t, mA, buzzer, angles, screen });
     if (m.error) break;
   }
   return { samples, burned: m.burned, error: m.error, warnings: m.solution().warnings };
@@ -79,6 +81,30 @@ const guard = (fn: (parts: Part[], code: string) => CheckResult) => (parts: Part
 const part = (id: string, type: PartType, pins: string[], props: PartProps = {}): Part => ({ id, type, pins, props });
 const wire = (id: string, a: string, b: string, color = '#2b8a3e') => part(id, 'wire', [a, b], { color });
 const RED = '#d6342c', BLACK = '#1f252b', YELLOW = '#e9a400', BLUE = '#1f6fd1';
+
+/** 5V dan GND Arduino ke jalur + dan − bawah */
+const powerRails = () => [wire('pv', 'ard:5V', 'r:bp:1', RED), wire('pg', 'ard:GND1', 'r:bn:1', BLACK)];
+const feed = (vcc: string, gnd: string, vccCol: number, gndCol: number) => [
+  wire(`v${vccCol}`, vcc, `r:bp:${vccCol}`, RED), wire(`g${gndCol}`, gnd, `r:bn:${gndCol}`, BLACK),
+];
+const ledOnD8 = () => [
+  wire('o1', 'ard:D8', 'b:j12', YELLOW),
+  part('r1', 'resistor', ['b:i12', 'b:i16'], { ohms: 220 }),
+  part('l1', 'led', ['b:h16', 'b:h17'], { ledColor: 'merah' }),
+  wire('o2', 'b:j17', 'ard:GND3', BLACK),
+];
+
+/** LED harus menyala pada kondisi `on`, mati pada `off`, dan diatur oleh program. */
+function sensorLamp(parts: Part[], code: string, type: PartType, on: PartProps, off: PartProps, praise: string): CheckResult {
+  const a = run(setProps(parts, type, on), code, 800);
+  const b = run(setProps(parts, type, off), code, 800);
+  if (a.problem || b.problem) return no((a.problem || b.problem)!);
+  const anyLit = (r: typeof a) => [...r.samples.at(-1)!.mA.values()].some(lit);
+  if (!anyLit(a)) return no('LED belum menyala saat seharusnya menyala.');
+  if (anyLit(b)) return no('LED masih menyala saat seharusnya mati.');
+  if (anyLit(run(setProps(parts, type, on), EMPTY_SKETCH, 200))) return no('LED menyala tanpa program. Biarkan Arduino yang mengatur LED.');
+  return ok(praise);
+}
 
 const trafficParts = (): Part[] => {
   const unit = (n: string, col: number, pin: string, color: 'merah' | 'kuning' | 'hijau', wireColor: string) => [
@@ -503,6 +529,293 @@ void loop() {
       if (bright.samples.slice(5).some((s) => s.buzzer)) return no('Buzzer berbunyi padahal ruangan terang.');
       if (!dark.samples.some((s) => s.buzzer)) return no('Buzzer diam saat gelap. Periksa batas nilai A0 dan kaki (+) buzzer.');
       return ok('Alarm gelapmu bekerja.');
+    }),
+  },
+  {
+    id: 'servo',
+    title: 'Menggerakkan servo',
+    goal: 'Putar servo ke 0°, 90°, lalu 180° berulang-ulang.',
+    theory: [
+      'Servo adalah motor yang bisa diarahkan ke sudut tertentu, 0 sampai 180 derajat.',
+      'Pakai library Servo: #include <Servo.h>, lalu servo.attach(pin) dan servo.write(sudut).',
+    ],
+    steps: ['Ambil servo dari tombol Sensor & modul.', 'SIG ke D9, VCC ke 5V, GND ke GND. Jalur + dan − memudahkan pembagian daya.', 'Tulis kode, beri jeda di tiap sudut.'],
+    hint: 'Tiap servo.write() butuh delay() supaya sempat bergerak.',
+    usesCode: true,
+    starter: `#include <Servo.h>
+
+Servo servo;
+
+void setup() {
+  servo.attach(9);
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `#include <Servo.h>
+
+Servo servo;
+
+void setup() {
+  servo.attach(9);
+}
+
+void loop() {
+  servo.write(0);
+  delay(1000);
+  servo.write(90);
+  delay(1000);
+  servo.write(180);
+  delay(1000);
+}
+`,
+      parts: [...powerRails(), part('m1', 'servo', ['b:j5', 'b:j6', 'b:j7']), wire('s1', 'ard:D9', 'b:h5', YELLOW), ...feed('b:h6', 'b:h7', 6, 7)],
+    },
+    check: guard((parts, code) => {
+      if (!has(parts, 'servo')) return no('Pasang servo di breadboard.');
+      const r = run(parts, code, 7000);
+      if (r.problem) return no(r.problem);
+      const seen = r.samples.flatMap((s) => s.angles);
+      if (!seen.length) return no('Servo belum mendapat daya. Periksa VCC dan GND.');
+      if (seen.some((a) => a <= 10) && seen.some((a) => a >= 80 && a <= 100) && seen.some((a) => a >= 170))
+        return ok('Servomu bergerak ke tiga posisi.');
+      return no('Servo belum melewati 0°, 90°, dan 180°. Periksa kaki SIG dan servo.write().');
+    }),
+  },
+  {
+    id: 'palang',
+    title: 'Palang parkir otomatis',
+    goal: 'Palang (servo) terbuka 90° saat ada benda lebih dekat dari 20 cm.',
+    theory: [
+      'HC-SR04 mengirim bunyi ultrasonik lalu mengukur lama pantulannya.',
+      'Beri pulsa HIGH 10 µs ke TRIG, lalu pulseIn(ECHO, HIGH). Jarak (cm) = lama / 58.',
+    ],
+    steps: ['TRIG ke D6, ECHO ke D7, servo SIG ke D9.', 'Beri VCC dan GND pada keduanya.', 'Buka palang bila jarak < 20, selain itu tutup (0°).'],
+    hint: 'Klik sensor lalu geser jarak benda untuk menguji palangmu.',
+    usesCode: true,
+    starter: `#include <Servo.h>
+
+const int trig = 6;
+const int echo = 7;
+Servo palang;
+
+void setup() {
+  pinMode(trig, OUTPUT);
+  pinMode(echo, INPUT);
+  palang.attach(9);
+}
+
+long jarak() {
+  digitalWrite(trig, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  return pulseIn(echo, HIGH) / 58;
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `#include <Servo.h>
+
+const int trig = 6;
+const int echo = 7;
+Servo palang;
+
+void setup() {
+  pinMode(trig, OUTPUT);
+  pinMode(echo, INPUT);
+  palang.attach(9);
+}
+
+long jarak() {
+  digitalWrite(trig, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  return pulseIn(echo, HIGH) / 58;
+}
+
+void loop() {
+  if (jarak() < 20) {
+    palang.write(90);
+  } else {
+    palang.write(0);
+  }
+  delay(100);
+}
+`,
+      parts: [
+        ...powerRails(),
+        part('u1', 'ultrasonic', ['b:j3', 'b:j4', 'b:j5', 'b:j6'], { distance: 50 }),
+        wire('s1', 'ard:D6', 'b:h4', YELLOW), wire('s2', 'ard:D7', 'b:h5', BLUE), ...feed('b:h3', 'b:h6', 3, 6),
+        part('m1', 'servo', ['b:j16', 'b:j17', 'b:j18']), wire('s3', 'ard:D9', 'b:h16', YELLOW), ...feed('b:h17', 'b:h18', 17, 18),
+      ],
+    },
+    check: guard((parts, code) => {
+      if (!has(parts, 'servo') || !has(parts, 'ultrasonic')) return no('Butuh servo dan sensor ultrasonik.');
+      const near = run(setProps(parts, 'ultrasonic', { distance: 10 }), code, 1500);
+      const far = run(setProps(parts, 'ultrasonic', { distance: 100 }), code, 1500);
+      if (near.problem || far.problem) return no((near.problem || far.problem)!);
+      const open = near.samples.at(-1)!.angles, closed = far.samples.at(-1)!.angles;
+      if (!open.some((a) => a >= 80 && a <= 100)) return no('Saat benda dekat, palang belum terbuka 90°. Periksa TRIG, ECHO, dan SIG.');
+      if (!closed.some((a) => a <= 10)) return no('Saat benda jauh, palang harus kembali ke 0°.');
+      return ok('Palang parkirmu bekerja.');
+    }),
+  },
+  {
+    id: 'lcd-suhu',
+    title: 'Termometer LCD',
+    goal: 'Tampilkan suhu dari DHT11 di layar LCD.',
+    theory: [
+      'LCD I2C hanya butuh empat kabel: GND, VCC, SDA ke A4, SCL ke A5.',
+      'DHT11 mengukur suhu dan kelembapan. Bacalah dengan dht.readTemperature().',
+    ],
+    steps: ['DHT11: DATA ke D2.', 'LCD: SDA ke A4, SCL ke A5.', 'Panggil lcd.init() dan lcd.backlight(), lalu lcd.print() suhunya.'],
+    hint: 'lcd.setCursor(0, 0); lcd.print("Suhu: "); lcd.print(dht.readTemperature());',
+    usesCode: true,
+    starter: `#include <LiquidCrystal_I2C.h>
+#include <DHT.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+DHT dht(2, DHT11);
+
+void setup() {
+  dht.begin();
+  lcd.init();
+  lcd.backlight();
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `#include <LiquidCrystal_I2C.h>
+#include <DHT.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+DHT dht(2, DHT11);
+
+void setup() {
+  dht.begin();
+  lcd.init();
+  lcd.backlight();
+}
+
+void loop() {
+  lcd.setCursor(0, 0);
+  lcd.print("Suhu: ");
+  lcd.print(dht.readTemperature(), 1);
+  lcd.print(" C  ");
+  lcd.setCursor(0, 1);
+  lcd.print("Lembap: ");
+  lcd.print(dht.readHumidity(), 0);
+  lcd.print(" %  ");
+  delay(1000);
+}
+`,
+      parts: [
+        ...powerRails(),
+        part('d1', 'dht', ['b:j3', 'b:j4', 'b:j5'], { temperature: 28, humidity: 60 }),
+        wire('s1', 'ard:D2', 'b:h4', YELLOW), ...feed('b:h3', 'b:h5', 3, 5),
+        part('c1', 'lcd', ['b:j17', 'b:j18', 'b:j19', 'b:j20']),
+        ...feed('b:h18', 'b:h17', 18, 17), wire('s2', 'ard:A4', 'b:h19', BLUE), wire('s3', 'ard:A5', 'b:h20', '#2b8a3e'),
+      ],
+    },
+    check: guard((parts, code) => {
+      if (!has(parts, 'lcd') || !has(parts, 'dht')) return no('Butuh LCD dan sensor DHT11.');
+      for (const temperature of [24, 31]) {
+        const r = run(setProps(parts, 'dht', { temperature, humidity: 55 }), code, 2500);
+        if (r.problem) return no(r.problem);
+        const screen = r.samples.at(-1)!.screen;
+        if (!screen) return no('Layar belum menyala. Periksa daya, SDA/SCL, lcd.init(), dan lcd.backlight().');
+        if (!screen.includes(String(temperature))) return no(`Saat suhu ${temperature} °C, layar belum menampilkan angkanya.`);
+      }
+      return ok('LCD menampilkan suhu dengan benar.');
+    }),
+  },
+  {
+    id: 'lampu-gerak',
+    title: 'Lampu sensor gerak',
+    goal: 'LED menyala hanya saat sensor PIR mendeteksi gerakan.',
+    theory: ['PIR mendeteksi panas tubuh yang bergerak. Keluarannya HIGH saat ada gerakan.'],
+    steps: ['PIR: OUT ke D2.', 'LED + resistor di D8.', 'Baca D2 lalu atur D8.'],
+    hint: 'digitalWrite(8, digitalRead(2));',
+    usesCode: true,
+    starter: EMPTY_SKETCH,
+    solution: {
+      code: `void setup() {
+  pinMode(2, INPUT);
+  pinMode(8, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(8, digitalRead(2));
+}
+`,
+      parts: [
+        ...powerRails(),
+        part('g1', 'pir', ['b:j3', 'b:j4', 'b:j5'], { motion: false }),
+        wire('s1', 'ard:D2', 'b:h4', BLUE), ...feed('b:h3', 'b:h5', 3, 5),
+        ...ledOnD8(),
+      ],
+    },
+    check: guard((parts, code) => {
+      if (!has(parts, 'pir') || !has(parts, 'led')) return no('Butuh sensor PIR dan LED.');
+      return sensorLamp(parts, code, 'pir', { motion: true }, { motion: false }, 'Lampu gerakmu bekerja.');
+    }),
+  },
+  {
+    id: 'tanaman',
+    title: 'Peringatan tanaman haus',
+    goal: 'LED menyala saat tanah kering dan mati saat tanah basah.',
+    theory: ['Sensor kelembapan tanah memberi tegangan analog. Makin kering tanahnya, makin besar nilai analogRead.'],
+    steps: ['Sensor: AO ke A0.', 'LED + resistor di D8.', 'Tentukan batas nilai dari Serial Monitor.'],
+    hint: 'Coba batas sekitar 600.',
+    usesCode: true,
+    starter: `const int ledPin = 8;
+
+void setup() {
+  pinMode(ledPin, OUTPUT);
+  Serial.begin(9600);
+}
+
+void loop() {
+  int tanah = analogRead(A0);
+  Serial.println(tanah);
+
+  delay(200);
+}
+`,
+    solution: {
+      code: `const int ledPin = 8;
+
+void setup() {
+  pinMode(ledPin, OUTPUT);
+  Serial.begin(9600);
+}
+
+void loop() {
+  int tanah = analogRead(A0);
+  Serial.println(tanah);
+  digitalWrite(ledPin, tanah > 600);
+  delay(200);
+}
+`,
+      parts: [
+        ...powerRails(),
+        part('h1', 'soil', ['b:j3', 'b:j4', 'b:j5'], { moisture: 0.5 }),
+        ...feed('b:h3', 'b:h4', 3, 4), wire('s1', 'ard:A0', 'b:h5', BLUE),
+        ...ledOnD8(),
+      ],
+    },
+    check: guard((parts, code) => {
+      if (!has(parts, 'soil') || !has(parts, 'led')) return no('Butuh sensor kelembapan tanah dan LED.');
+      return sensorLamp(parts, code, 'soil', { moisture: 0.1 }, { moisture: 0.9 }, 'Peringatan tanamanmu bekerja.');
     }),
   },
 ];

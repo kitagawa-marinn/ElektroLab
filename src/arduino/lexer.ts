@@ -56,8 +56,11 @@ function scan(src: string, firstLine: number): Token[] {
   return out;
 }
 
-/** Tokenisasi + #define sederhana (tanpa argumen). */
-export function lex(source: string): Token[] {
+const MAX_EXPANDED = 40_000;
+export const LIBRARIES = ['Arduino.h', 'Wire.h', 'Servo.h', 'LiquidCrystal_I2C.h', 'DHT.h'];
+
+/** Tokenisasi + #define sederhana (tanpa argumen). `includes` diisi library yang dipakai. */
+export function lex(source: string, includes: Set<string> = new Set()): Token[] {
   const macros = new Map<string, Token[]>();
   const lines = source.split('\n');
   const code = lines.map((text, n) => {
@@ -68,16 +71,23 @@ export function lex(source: string): Token[] {
       const m = rest.match(/^([A-Za-z_]\w*)(\(?)\s*(.*)$/);
       if (!m || m[2]) throw new SketchError('Simulator hanya mendukung #define NAMA nilai', n + 1);
       macros.set(m[1], scan(m[3], n + 1));
+    } else if (directive === 'include') {
+      const name = rest.match(/^[<"]([\w.]+)[>"]/)?.[1];
+      if (!name || !LIBRARIES.includes(name)) throw new SketchError(`Library ${name ?? ''} belum tersedia di simulator`, n + 1);
+      includes.add(name);
     } else {
-      throw new SketchError(`#${directive} belum didukung simulator (library belum tersedia)`, n + 1);
+      throw new SketchError(`#${directive} belum didukung simulator`, n + 1);
     }
     return '';
   }).join('\n');
 
+  let expanded = 0;
   const expand = (tokens: Token[], depth: number): Token[] =>
     tokens.flatMap((tk) => {
       const body = tk.t === 'id' ? macros.get(tk.v) : undefined;
       if (!body || depth > 8) return [tk];
+      // #define yang saling memakai bisa mengembang berlipat ganda
+      if ((expanded += body.length + 1) > MAX_EXPANDED) throw new SketchError('Kode menjadi terlalu besar setelah #define', tk.line);
       return expand(body.map((b) => ({ ...b, line: tk.line })), depth + 1);
     });
 
