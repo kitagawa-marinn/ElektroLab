@@ -1,0 +1,138 @@
+// Bilah alat, inspektur ("multimeter"), dan pesan di atas meja 3D.
+import { describePin } from '../sim/board';
+import { R_BUZZER } from '../sim/circuit';
+import { ldrOhms, type LedColor, type Part } from '../sim/types';
+import { PART_NAME, useParts, useStore, WIRE_COLORS, type Tool } from '../store';
+import { Bench } from '../three/Bench';
+import { LED_HEX } from '../three/Parts';
+
+const TOOLS: [Tool, string][] = [
+  ['select', 'Pilih'], ['wire', 'Kabel'], ['resistor', 'Resistor'], ['led', 'LED'], ['button', 'Tombol'],
+  ['pot', 'Potensio'], ['buzzer', 'Buzzer'], ['ldr', 'LDR'], ['delete', 'Hapus'],
+];
+export const RESISTORS = [100, 220, 330, 1000, 4700, 10000, 100000];
+export const formatOhms = (r: number) => (r >= 1000 ? `${+(r / 1000).toFixed(1)} kΩ` : `${Math.round(r)} Ω`);
+
+const HELP: Record<Tool, [string, string?]> = {
+  select: ['Klik komponen untuk mengukurnya. Seret untuk memutar, gulir untuk zoom.'],
+  delete: ['Klik komponen atau kabel yang ingin dicabut.'],
+  wire: ['Klik lubang awal.', 'Klik lubang tujuan.'],
+  resistor: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
+  led: ['Klik lubang untuk anoda (+, kaki panjang).', 'Klik lubang untuk katoda (−).'],
+  button: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
+  pot: ['Klik lubang paling kiri; potensiometer memakai 3 kolom.'],
+  buzzer: ['Klik lubang untuk kaki (+).', 'Klik lubang untuk kaki (−).'],
+  ldr: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
+};
+
+function Options() {
+  const { tool, ohms, ledColor, wireColor, setOption } = useStore();
+  if (tool === 'resistor')
+    return (
+      <label className="options">Nilai
+        <select value={ohms} onChange={(e) => setOption({ ohms: Number(e.target.value) })}>
+          {RESISTORS.map((r) => <option key={r} value={r}>{formatOhms(r)}</option>)}
+        </select>
+      </label>
+    );
+  if (tool === 'led')
+    return (
+      <div className="options">Warna
+        {(Object.keys(LED_HEX) as LedColor[]).map((c) => (
+          <button key={c} className="swatch" style={{ background: LED_HEX[c] }} aria-pressed={ledColor === c} aria-label={c} title={c} onClick={() => setOption({ ledColor: c })} />
+        ))}
+      </div>
+    );
+  if (tool === 'wire')
+    return (
+      <div className="options">Warna kabel
+        {WIRE_COLORS.map((c) => (
+          <button key={c} className="swatch" style={{ background: c }} aria-pressed={wireColor === c} aria-label={`warna ${c}`} onClick={() => setOption({ wireColor: c })} />
+        ))}
+      </div>
+    );
+  return null;
+}
+
+function Inspector({ part }: { part: Part }) {
+  const { patchPart, removePart, select, running, live } = useStore();
+  const r = live.readings.get(part.id);
+  const burned = live.burned.has(part.id);
+  const ohms = part.type === 'resistor' ? part.props.ohms ?? 220 : part.type === 'buzzer' ? R_BUZZER : part.type === 'ldr' ? ldrOhms(part.props.light ?? 0.7) : null;
+  return (
+    <aside className="inspector" aria-label="Komponen terpilih">
+      <header>
+        <h3>{PART_NAME[part.type]}</h3>
+        <button className="ghost" onClick={() => select(null)}>Tutup</button>
+      </header>
+      <p className="muted">{part.pins.map(describePin).join(' ke ')}</p>
+      {part.type !== 'wire' && (
+        <div className="meter" aria-live="off">
+          {running && r ? (
+            <>
+              <span>{r.v.toFixed(2)}<small> V</small></span>
+              <span>{(part.type === 'pot' ? live.volt(part.pins[1]) : r.i * 1000).toFixed(part.type === 'pot' ? 2 : 1)}<small>{part.type === 'pot' ? ' V di tengah' : ' mA'}</small></span>
+            </>
+          ) : <span className="off">Jalankan untuk mengukur</span>}
+        </div>
+      )}
+      {burned && <p className="bad">LED putus karena arus berlebih. Hapus lalu pasang lagi dengan resistor.</p>}
+      {part.type === 'resistor' && (
+        <label>Nilai
+          <select value={part.props.ohms} onChange={(e) => patchPart(part.id, { ohms: Number(e.target.value) })}>
+            {RESISTORS.map((v) => <option key={v} value={v}>{formatOhms(v)}</option>)}
+          </select>
+        </label>
+      )}
+      {part.type === 'pot' && (
+        <label>Putaran {Math.round((part.props.pos ?? 0.5) * 100)}%
+          <input type="range" min={0} max={1} step={0.01} value={part.props.pos ?? 0.5} onChange={(e) => patchPart(part.id, { pos: Number(e.target.value) })} />
+        </label>
+      )}
+      {part.type === 'ldr' && (
+        <label>Cahaya {Math.round((part.props.light ?? 0.7) * 100)}% ({formatOhms(ohms!)})
+          <input type="range" min={0} max={1} step={0.01} value={part.props.light ?? 0.7} onChange={(e) => patchPart(part.id, { light: Number(e.target.value) })} />
+        </label>
+      )}
+      {part.type === 'button' && (
+        <button className="btn" onPointerDown={() => patchPart(part.id, { pressed: true })}
+          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') patchPart(part.id, { pressed: true }); }}
+          onKeyUp={() => patchPart(part.id, { pressed: false })}>
+          Tahan untuk menekan
+        </button>
+      )}
+      <button className="danger" onClick={() => removePart(part.id)}>Cabut komponen</button>
+    </aside>
+  );
+}
+
+export function Workbench() {
+  const { tool, setTool, pending, hover, notice, selected, running, live, codeError, resetView, clearBoard } = useStore();
+  const parts = useParts();
+  const part = parts.find((p) => p.id === selected);
+  const help = HELP[tool][pending.length] ?? HELP[tool][0];
+  const problem = live.warnings[0] ?? (live.burned.size ? 'Ada LED yang putus. Periksa resistornya.' : null) ?? codeError?.message ?? null;
+  return (
+    <section className="workbench" aria-label="Meja rangkaian">
+      <Bench />
+      <div className="hud-top">
+        <p className="help">{notice ?? help}</p>
+        {hover && <p className="probe">{describePin(hover)}{running ? `: ${live.volt(hover).toFixed(2)} V` : ''}</p>}
+        {problem && <p className="alert" role="alert">{problem}</p>}
+      </div>
+      <div className="view-actions">
+        <button onClick={resetView}>Atur ulang pandangan</button>
+        <button onClick={() => { if (parts.length && confirm('Cabut semua komponen dari papan?')) clearBoard(); }}>Kosongkan papan</button>
+      </div>
+      {part && <Inspector part={part} />}
+      <div className="dock">
+        <Options />
+        <div className="tools" role="toolbar" aria-label="Alat">
+          {TOOLS.map(([id, label]) => (
+            <button key={id} aria-pressed={tool === id} onClick={() => setTool(id)}>{label}</button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
