@@ -1,7 +1,7 @@
 // Model 3D modul: servo, LCD, dan sensor. Badannya berdiri di atas deretan kakinya.
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
-import { CanvasTexture, SRGBColorSpace, type Group } from 'three';
+import { useEffect, useMemo, useRef, useLayoutEffect } from 'react';
+import { CanvasTexture, SRGBColorSpace, type Group, type Material, type Mesh } from 'three';
 import { MODULE_PINS, type Part, type PartType } from '../sim/types';
 import { Label } from './labels';
 import { legs, Tube } from './Parts';
@@ -76,9 +76,29 @@ function ServoHead({ angle }: { angle: number }) {
   );
 }
 
-export function ModuleBody({ part, points, mid, powered = false, angle = 90, screen }: {
+interface ModuleProps {
   part: Part; points: V3[]; mid: V3; powered?: boolean; angle?: number; screen?: { lines: string[]; backlight: boolean };
-}) {
+}
+
+/** `faded`: tembus pandang saat memasang komponen, agar lubang dan pin di belakangnya terlihat. */
+export function ModuleBody({ faded = false, ...props }: ModuleProps & { faded?: boolean }) {
+  const group = useRef<Group>(null);
+  useLayoutEffect(() => {
+    group.current?.traverse((object) => {
+      const material = (object as Mesh).material as Material | undefined;
+      if (!material) return;
+      const original = (material.userData.original ??= { transparent: material.transparent, depthWrite: material.depthWrite });
+      const transparent = faded || original.transparent;
+      if (material.transparent !== transparent) material.needsUpdate = true;
+      material.transparent = transparent;
+      material.depthWrite = faded ? false : original.depthWrite;
+      material.opacity = faded ? 0.22 : 1;
+    });
+  });
+  return <group ref={group}><ModuleShape {...props} /></group>;
+}
+
+function ModuleShape({ part, points, mid, powered = false, angle = 90, screen }: ModuleProps) {
   const [x, , z] = mid;
   const names = MODULE_PINS[part.type]!;
   const pins = points.map((q, i) => (

@@ -8,14 +8,12 @@ import { MODULE_PINS, type PartProps, type PartType } from '../sim/types';
 import { Bench } from '../three/Bench';
 import { LED_HEX } from '../three/Parts';
 
-const TOOLS: [Tool, string][] = [
-  ['select', 'Pilih'], ['wire', 'Kabel'], ['resistor', 'Resistor'], ['led', 'LED'], ['button', 'Tombol'],
-  ['pot', 'Potensio'], ['buzzer', 'Buzzer'], ['ldr', 'LDR'], ['delete', 'Hapus'],
+const TOOL_GROUPS: { title: string; tools: [Tool, string][] }[] = [
+  { title: 'Alat', tools: [['select', 'Pilih'], ['delete', 'Hapus']] },
+  { title: 'Komponen', tools: [['wire', 'Kabel'], ['resistor', 'Resistor'], ['led', 'LED'], ['button', 'Tombol'], ['pot', 'Potensio'], ['buzzer', 'Buzzer'], ['ldr', 'LDR']] },
+  { title: 'Sensor & modul', tools: [['servo', 'Servo'], ['lcd', 'LCD'], ['ultrasonic', 'Ultrasonik'], ['dht', 'Suhu'], ['pir', 'Gerak'], ['gas', 'Gas'], ['soil', 'Tanah']] },
 ];
-const MODULE_TOOLS: [Tool, string][] = [
-  ['servo', 'Servo'], ['lcd', 'LCD'], ['ultrasonic', 'Ultrasonik'], ['dht', 'Suhu DHT11'], ['pir', 'Gerak PIR'], ['gas', 'Gas MQ-2'], ['soil', 'Tanah'],
-];
-const moduleHelp = (type: PartType): [string] => [`Klik lubang paling kiri. Urutan kaki: ${MODULE_PINS[type]!.join(', ')}.`];
+const moduleHelp = (type: PartType): [string] => [`${PART_NAME[type]}: klik lubang paling kiri. Kaki: ${MODULE_PINS[type]!.join(', ')}.`];
 
 /** penggeser untuk "dunia nyata" di sekitar sensor */
 const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; min: number; max: number; step: number; show: (v: number) => string }[]>> = {
@@ -31,7 +29,7 @@ export const RESISTORS = [100, 220, 330, 1000, 4700, 10000, 100000];
 export const formatOhms = (r: number) => (r >= 1000 ? `${+(r / 1000).toFixed(1)} kΩ` : `${Math.round(r)} Ω`);
 
 const HELP: Record<Tool, [string, string?]> = {
-  select: ['Klik komponen untuk mengukurnya. Seret untuk memutar, gulir untuk zoom.'],
+  select: ['Klik komponen di papan untuk melihat dan mengaturnya.'],
   delete: ['Klik komponen atau kabel yang ingin dicabut.'],
   wire: ['Klik lubang awal.', 'Klik lubang tujuan.'],
   resistor: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
@@ -142,11 +140,16 @@ function Inspector({ part }: { part: Part }) {
   );
 }
 
-export function Workbench() {
-  const { tool, setTool, pending, hover, notice, selected, running, live, codeError, resetView, clearBoard } = useStore();
+/** Inspektur komponen yang sedang dipilih; kosong bila tidak ada. */
+export function SelectedPart() {
+  const selected = useStore((s) => s.selected);
+  const part = useParts().find((p) => p.id === selected);
+  return part ? <Inspector part={part} /> : null;
+}
+
+function Palette() {
+  const { tool, setTool, resetView, clearBoard } = useStore();
   const parts = useParts();
-  const [showModules, setShowModules] = useState(false);
-  const modulesOpen = showModules || MODULE_TOOLS.some(([id]) => id === tool);
   const fileInput = useRef<HTMLInputElement>(null);
   const exportCircuit = () => {
     const { name, text } = useStore.getState().exportFile();
@@ -160,44 +163,51 @@ export function Workbench() {
     if (parts.length && !confirm('Ganti rangkaian dan kode di papan dengan isi file?')) return;
     useStore.getState().importFile(await file.text());
   };
-  const part = parts.find((p) => p.id === selected);
+  return (
+    <div className="palette">
+      <div className="kit" role="toolbar" aria-label="Alat">
+        {TOOL_GROUPS.map((group) => (
+          <div className="group" key={group.title} role="group" aria-label={group.title}>
+            <h3>{group.title}</h3>
+            {group.tools.map(([id, label]) => (
+              <button key={id} aria-pressed={tool === id} title={id in PART_NAME ? PART_NAME[id as PartType] : label} onClick={() => setTool(id)}>{label}</button>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="group files" role="group" aria-label="Papan">
+        <h3>Papan</h3>
+        <button onClick={resetView} title="Atur ulang pandangan">Pusatkan</button>
+        <button onClick={() => { if (parts.length && confirm('Cabut semua komponen dari papan?')) clearBoard(); }} title="Cabut semua komponen">Kosongkan</button>
+        <button onClick={exportCircuit} title="Simpan rangkaian ke file">Ekspor</button>
+        <button onClick={() => fileInput.current?.click()} title="Buka rangkaian dari file">Impor</button>
+        <input ref={fileInput} type="file" accept=".json,application/json" hidden
+          onChange={(e) => { void importCircuit(e.target.files?.[0]); e.target.value = ''; }} />
+      </div>
+    </div>
+  );
+}
+
+export function Workbench({ narrow }: { narrow: boolean }) {
+  const { tool, pending, hover, notice, running, live, codeError } = useStore();
   const help = HELP[tool][pending.length] ?? HELP[tool][0];
   const problem = live.warnings[0] ?? (live.burned.size ? 'Ada LED yang putus. Periksa resistornya.' : null) ?? codeError?.message ?? null;
   return (
     <section className="workbench" aria-label="Meja rangkaian">
-      <Bench />
-      <div className="hud-top">
-        <p className="help">{notice ?? help}</p>
-        {hover && <p className="probe">{describePin(hover)}{running ? `: ${live.volt(hover).toFixed(2)} V` : ''}</p>}
-        {problem && <p className="alert" role="alert">{problem}</p>}
-      </div>
-      <div className="view-actions">
-        <button onClick={resetView}>Atur ulang pandangan</button>
-        <button onClick={exportCircuit}>Ekspor rangkaian</button>
-        <button onClick={() => fileInput.current?.click()}>Impor rangkaian</button>
-        <input ref={fileInput} type="file" accept=".json,application/json" hidden
-          onChange={(e) => { void importCircuit(e.target.files?.[0]); e.target.value = ''; }} />
-        <button onClick={() => { if (parts.length && confirm('Cabut semua komponen dari papan?')) clearBoard(); }}>Kosongkan papan</button>
-      </div>
-      {part && <Inspector part={part} />}
-      <div className="dock">
-        <Options />
-        {modulesOpen && (
-          <div className="tools" role="toolbar" aria-label="Sensor dan modul">
-            {MODULE_TOOLS.map(([id, label]) => (
-              <button key={id} aria-pressed={tool === id} onClick={() => setTool(id)}>{label}</button>
-            ))}
-          </div>
-        )}
-        <div className="tools" role="toolbar" aria-label="Alat">
-          {TOOLS.map(([id, label]) => (
-            <button key={id} aria-pressed={tool === id} onClick={() => { setShowModules(false); setTool(id); }}>{label}</button>
-          ))}
-          <button className="more" aria-expanded={modulesOpen}
-            onClick={() => { if (modulesOpen) { setShowModules(false); setTool('select'); } else setShowModules(true); }}>
-            Sensor &amp; modul
-          </button>
+      {/* semua panel berada di luar area 3D supaya tidak menutupi rangkaian */}
+      <div className="bench">
+        <div className="bar">
+          <Options />
+          <p className="help">{notice ?? help}</p>
         </div>
+        <div className="stage"><Bench /></div>
+        <div className="status">
+          {problem && <p className="alert" role="alert">{problem}</p>}
+          {hover ? <p className="probe">{describePin(hover)}{running ? `: ${live.volt(hover).toFixed(2)} V` : ''}</p>
+            : !problem && <p className="muted">Seret untuk memutar, gulir atau cubit untuk zoom.</p>}
+        </div>
+        {narrow && <SelectedPart />}
+        <Palette />
       </div>
     </section>
   );

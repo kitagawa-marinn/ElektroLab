@@ -49,10 +49,11 @@ export interface PartViewProps {
   selected?: boolean;
   positions?: V3[];
   onPick?: (e: ThreeEvent<MouseEvent>) => void;
+  faded?: boolean;
   onPress?: (patch: PartProps) => void;
 }
 
-export function PartView({ part, current = 0, voltage = 0, burned, powered, angle, screen, selected, positions, onPick, onPress }: PartViewProps) {
+export function PartView({ part, current = 0, voltage = 0, burned, powered, angle, screen, selected, positions, faded, onPick, onPress }: PartViewProps) {
   const p = positions ?? part.pins.map(pinPosition);
   const [a, b] = p;
   const last = p[p.length - 1];
@@ -218,7 +219,7 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
     );
   } else if (MODULE_PINS[part.type]) {
     top = moduleTop(part.type);
-    body = <ModuleBody part={part} points={p} mid={mid} powered={powered} angle={angle} screen={screen} />;
+    body = <ModuleBody part={part} points={p} mid={mid} powered={powered} angle={angle} screen={screen} faded={faded} />;
   }
 
   return (

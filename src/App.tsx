@@ -5,8 +5,8 @@ import { Catalog } from './ui/Catalog';
 import { ClassPage } from './ui/ClassPage';
 import { CodePanel } from './ui/CodePanel';
 import { LessonPanel } from './ui/LessonPanel';
-import { useBuzzerSound, useClock } from './ui/useSimulation';
-import { Workbench } from './ui/Workbench';
+import { useBuzzerSound, useClock, useNarrow } from './ui/useSimulation';
+import { SelectedPart, Workbench } from './ui/Workbench';
 
 type Pane = 'lesson' | 'bench' | 'code';
 
@@ -19,6 +19,7 @@ export function App() {
   const refresh = useAccount((s) => s.refresh);
   useEffect(() => { void refresh(); }, [refresh]);
   useClock();
+  const narrow = useNarrow();
   useBuzzerSound(muted);
   return (
     <div className="app">
@@ -43,8 +44,11 @@ export function App() {
       {page === 'catalog' ? <Catalog /> : page === 'class' ? <ClassPage openLab={() => { setPane('bench'); setPage('lab'); }} /> : (
         <main className="lab" data-pane={pane}>
           <LessonPanel />
-          <Workbench />
-          <CodePanel />
+          <Workbench narrow={narrow} />
+          <div className="side">
+            {!narrow && <SelectedPart />}
+            <CodePanel />
+          </div>
           <nav className="pane-switch" aria-label="Panel">
             {([['lesson', 'Misi'], ['bench', 'Papan'], ['code', 'Kode']] as [Pane, string][]).map(([id, label]) => (
               <button key={id} aria-pressed={pane === id} onClick={() => setPane(id)}>{label}</button>

@@ -10,16 +10,22 @@ function CameraRig() {
   const reset = useStore((s) => s.viewReset);
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const aspect = size.width / Math.max(1, size.height);
+  const touched = useRef(false);
+  const fitted = useRef({ reset: -1, width: 0 });
   useEffect(() => {
+    // pandangan yang sudah diputar pengguna dipertahankan, kecuali diminta atau lebar layar berubah
+    if (touched.current && fitted.current.reset === reset && fitted.current.width === size.width) return;
+    fitted.current = { reset, width: size.width };
+    touched.current = false;
     // jarak disesuaikan agar Arduino + breadboard muat di layar
     const fov = Math.tan((35 * Math.PI) / 360);
-    const dist = Math.max(23 / fov, 18.5 / (fov * aspect));
+    const dist = Math.max(20.5 / fov, 19.5 / (fov * aspect));
     const tilt = (36 * Math.PI) / 180;
-    camera.position.set(-1, dist * Math.cos(tilt), -9 + dist * Math.sin(tilt));
-    controls.current?.target.set(-1, 0, -9);
+    camera.position.set(-0.3, dist * Math.cos(tilt), -9 + dist * Math.sin(tilt));
+    controls.current?.target.set(-0.3, 0, -9);
     controls.current?.update();
-  }, [camera, aspect, reset]);
-  return <OrbitControls ref={controls} makeDefault maxPolarAngle={1.35} minDistance={12} maxDistance={220} screenSpacePanning={false} />;
+  }, [camera, aspect, reset, size.width]);
+  return <OrbitControls ref={controls} onStart={() => { touched.current = true; }} makeDefault maxPolarAngle={1.35} minDistance={12} maxDistance={220} screenSpacePanning={false} />;
 }
 
 function Circuit() {
@@ -39,7 +45,7 @@ function Circuit() {
         return (
           <PartView
             key={part.id} part={part} current={r?.i} voltage={r?.v} burned={burned.has(part.id)} selected={selected === part.id}
-            powered={powered.has(part.id)} angle={angles.get(part.id)} screen={screens.get(part.id)}
+            powered={powered.has(part.id)} angle={angles.get(part.id)} screen={screens.get(part.id)} faded={!picking}
             // saat memasang komponen, klik diteruskan ke lubang di bawahnya
             onPick={picking ? (e) => { e.stopPropagation(); useStore.getState().clickPart(part.id); } : undefined}
             onPress={tool === 'select' ? (patch) => { useStore.getState().select(part.id); useStore.getState().patchPart(part.id, patch); } : undefined}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useParts, useStore } from '../store';
 
 /** Menggerakkan simulasi tiap frame. */
@@ -39,4 +39,16 @@ export function useBuzzerSound(muted: boolean) {
     void audio.current.ctx.resume();
     audio.current.gain.gain.value = on ? 0.04 : 0;
   }, [on]);
+}
+
+const NARROW = '(max-width: 860px)'; // sama dengan breakpoint di styles.css
+export function useNarrow() {
+  return useSyncExternalStore(
+    (change) => {
+      const query = matchMedia(NARROW);
+      query.addEventListener('change', change);
+      return () => query.removeEventListener('change', change);
+    },
+    () => matchMedia(NARROW).matches,
+  );
 }
