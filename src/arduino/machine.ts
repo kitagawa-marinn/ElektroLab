@@ -119,6 +119,20 @@ export class Machine {
     return out;
   }
 
+  /** petunjuk sambungan untuk modul yang sudah dipakai kode tetapi belum bekerja */
+  hints(): string[] {
+    if (!this.screen.ready) return [];
+    const sol = this.solution();
+    return this.parts.filter((p) => p.type === 'lcd').flatMap((p) => {
+      if (!sol.powered.has(p.id)) return ['LCD belum dapat daya: sambungkan VCC ke 5V dan GND ke GND.'];
+      const [sda, scl, a4, a5] = [p.pins[2], p.pins[3], 'ard:A4', 'ard:A5'].map(sol.net);
+      if (sda === a4 && scl === a5) return [];
+      if (sda === a5 && scl === a4) return ['Kabel LCD tertukar: SDA harus ke A4 dan SCL ke A5.'];
+      const missing = [sda !== a4 && 'SDA ke A4', scl !== a5 && 'SCL ke A5'].filter(Boolean).join(' dan ');
+      return [`LCD belum menerima data: sambungkan ${missing}.`];
+    });
+  }
+
   private lcd(method: string, args: number[], text: string) {
     const s = this.screen;
     const blank = () => { s.lines = [' '.repeat(16), ' '.repeat(16)]; s.col = 0; s.row = 0; };
@@ -129,6 +143,7 @@ export class Machine {
     else if (method === 'noBacklight') s.backlight = false;
     else if (method === 'setCursor') { s.col = Math.max(0, Math.trunc(args[0])); s.row = args[1] ? 1 : 0; }
     else if (method === 'print') {
+      text = text.replace(/[\u00df\uffdf]/g, '°'); // (char)223 di LCD asli adalah simbol derajat
       const line = s.lines[s.row];
       const put = text.replace(/\n/g, '').slice(0, Math.max(0, 16 - s.col));
       s.lines = s.lines.map((l, i) => (i === s.row ? line.slice(0, s.col) + put + line.slice(s.col + put.length) : l));

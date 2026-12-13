@@ -180,7 +180,7 @@ export const useStore = create<State>((set, get) => {
       const p13 = machine.pins[13];
       set({
         live: {
-          readings: sol.parts, volt: sol.volt, warnings: sol.warnings, burned: new Set(machine.burned),
+          readings: sol.parts, volt: sol.volt, warnings: [...sol.warnings, ...machine.hints()], burned: new Set(machine.burned),
           powered: sol.powered, angles: new Map(machine.angles), screens: machine.screens(),
           serial: machine.serial, led13: p13.mode === 'OUTPUT' ? p13.pwm ?? p13.value : 0, seconds: machine.time / 1e6,
         },

@@ -151,3 +151,25 @@ describe('ekspor dan impor', () => {
     expect(part.props).toEqual({ ohms: 1 });
   });
 });
+
+describe('petunjuk LCD', () => {
+  const { parts, code } = lesson('lcd-suhu').solution;
+  const run = (list: Part[], sketchCode = code) => {
+    const m = new Machine(list, sketchCode);
+    m.step(2000);
+    return m;
+  };
+  const move = (from: string, to: string) => parts.map((p) => ({ ...p, pins: p.pins.map((q) => (q === from ? to : q)) }));
+  it('diam bila sambungan benar', () => {
+    expect(run(parts).hints()).toEqual([]);
+  });
+  it('memberi tahu kabel SDA/SCL yang salah atau tertukar', () => {
+    expect(run(move('ard:A4', 'ard:A2')).hints()).toEqual(['LCD belum menerima data: sambungkan SDA ke A4.']);
+    const swapped = parts.map((p) => ({ ...p, pins: p.pins.map((q) => (q === 'ard:A4' ? 'ard:A5' : q === 'ard:A5' ? 'ard:A4' : q)) }));
+    expect(run(swapped).hints()[0]).toContain('tertukar');
+  });
+  it('menampilkan (char)223 sebagai simbol derajat', () => {
+    const degree = code.replace('lcd.print(" C  ");', 'lcd.print((char)223); lcd.print("C");');
+    expect([...run(parts, degree).screens().values()][0].lines[0]).toContain('28.0°C');
+  });
+});
