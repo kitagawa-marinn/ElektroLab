@@ -1,30 +1,57 @@
 import { OrbitControls } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useRef, type ComponentRef } from 'react';
+import { BOARDS, type BoardId } from '../sim/boards';
 import { useBoard, useParts, useStore } from '../store';
 import { ArduinoModel, Breadboard, Highlights } from './Boards';
 import { PartView } from './Parts';
 
+const TILT = (36 * Math.PI) / 180;
+const TARGET_X = -0.3;
+
+/** posisi kamera terdekat yang masih memuat breadboard dan Arduino, untuk bentuk layar ini */
+function fitView(board: BoardId, aspect: number) {
+  const fov = Math.tan((35 * Math.PI) / 360);
+  const { x, z, w, d } = BOARDS[board].body;
+  const corners: [number, number, number][] = [];
+  for (const px of [-16.2, 16.2]) for (const pz of [-10.1, 10.1]) corners.push([px, 0, pz]);
+  // Arduino, termasuk colokan USB di kiri, komponen dan lengkung kabel di atasnya
+  for (const px of [x - w / 2 - 1.2, x + w / 2]) for (const pz of [z - d / 2, z + d / 2]) corners.push([px, 3, pz]);
+  const distance = (tz: number) => Math.max(...corners.map(([px, py, pz]) => {
+    const up = py * Math.sin(TILT) - (pz - tz) * Math.cos(TILT);
+    const depth = py * Math.cos(TILT) + (pz - tz) * Math.sin(TILT);
+    return Math.max(Math.abs(px - TARGET_X) / (fov * aspect), Math.abs(up) / fov) + depth;
+  }));
+  // cari titik tengah yang membuat jaraknya paling kecil (fungsinya cekung)
+  let low = -25;
+  let high = 5;
+  for (let i = 0; i < 40; i++) {
+    const third = (high - low) / 3;
+    if (distance(low + third) < distance(high - third)) high -= third;
+    else low += third;
+  }
+  return { targetZ: low, dist: distance(low) * 1.04 };
+}
+
 function CameraRig() {
   const { camera, size } = useThree();
   const reset = useStore((s) => s.viewReset);
+  const board = useBoard();
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const aspect = size.width / Math.max(1, size.height);
   const touched = useRef(false);
-  const fitted = useRef({ reset: -1, width: 0 });
+  const fitted = useRef('');
   useEffect(() => {
-    // pandangan yang sudah diputar pengguna dipertahankan, kecuali diminta atau lebar layar berubah
-    if (touched.current && fitted.current.reset === reset && fitted.current.width === size.width) return;
-    fitted.current = { reset, width: size.width };
+    // pandangan yang sudah diputar pengguna dipertahankan, kecuali diminta atau lebar layar / board berubah
+    const key = `${reset} ${size.width} ${board}`;
+    if (touched.current && fitted.current === key) return;
+    fitted.current = key;
     touched.current = false;
-    // jarak disesuaikan agar Arduino + breadboard muat di layar
-    const fov = Math.tan((35 * Math.PI) / 360);
-    const dist = Math.max(20.5 / fov, 19.5 / (fov * aspect));
-    const tilt = (36 * Math.PI) / 180;
-    camera.position.set(-0.3, dist * Math.cos(tilt), -9 + dist * Math.sin(tilt));
-    controls.current?.target.set(-0.3, 0, -9);
+    const { targetZ, dist } = fitView(board, aspect);
+    camera.position.set(TARGET_X, dist * Math.cos(TILT), targetZ + dist * Math.sin(TILT));
+    controls.current?.target.set(TARGET_X, 0, targetZ);
     controls.current?.update();
-  }, [camera, aspect, reset, size.width]);
+  }, [camera, aspect, reset, size.width, board]);
   return <OrbitControls ref={controls} onStart={() => { touched.current = true; }} makeDefault maxPolarAngle={1.35} minDistance={12} maxDistance={220} screenSpacePanning={false} />;
 }
 

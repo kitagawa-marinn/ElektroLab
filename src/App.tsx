@@ -6,14 +6,34 @@ import { ClassPage } from './ui/ClassPage';
 import { CodePanel } from './ui/CodePanel';
 import { LessonPanel } from './ui/LessonPanel';
 import { useBuzzerSound, useClock, useNarrow } from './ui/useSimulation';
-import { SelectedPart, Workbench } from './ui/Workbench';
+import { SelectedPart, Workbench, type Panels } from './ui/Workbench';
 
 type Pane = 'lesson' | 'bench' | 'code';
+
+/** panel samping yang terbuka di komputer; diingat di browser ini */
+function savedPanels(): Panels {
+  try {
+    const v = JSON.parse(localStorage.getItem('elektrolab-panel') ?? '') as Partial<Panels>;
+    return { lesson: v.lesson !== false, code: v.code !== false };
+  } catch {
+    // di layar laptop kecil panel kode tertutup dulu supaya papan lega
+    return { lesson: true, code: window.innerWidth >= 1200 };
+  }
+}
 
 export function App() {
   const [page, setPage] = useState<'lab' | 'catalog' | 'class'>('lab');
   const [pane, setPane] = useState<Pane>('bench');
   const [muted, setMuted] = useState(false);
+  const [panels, setPanels] = useState(savedPanels);
+  const togglePanel = (key: keyof Panels) => {
+    const next = { ...panels, [key]: !panels[key] };
+    setPanels(next);
+    try { localStorage.setItem('elektrolab-panel', JSON.stringify(next)); } catch { /* penyimpanan diblokir */ }
+  };
+  // kalau kodenya salah, tampilkan supaya barisnya bisa dilihat
+  const codeError = useStore((s) => s.codeError);
+  useEffect(() => { if (codeError) setPanels((p) => ({ ...p, code: true })); }, [codeError]);
   const { running, run, stop } = useStore();
   const session = useAccount((s) => s.session);
   const refresh = useAccount((s) => s.refresh);
@@ -42,9 +62,9 @@ export function App() {
         )}
       </header>
       {page === 'catalog' ? <Catalog /> : page === 'class' ? <ClassPage openLab={() => { setPane('bench'); setPage('lab'); }} /> : (
-        <main className="lab" data-pane={pane}>
+        <main className="lab" data-pane={pane} data-lesson={panels.lesson ? 'on' : 'off'} data-code={panels.code ? 'on' : 'off'}>
           <LessonPanel />
-          <Workbench narrow={narrow} />
+          <Workbench narrow={narrow} panels={panels} togglePanel={togglePanel} />
           <div className="side">
             {!narrow && <SelectedPart />}
             <CodePanel />

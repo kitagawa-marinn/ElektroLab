@@ -3,7 +3,7 @@ import { describePin } from '../sim/board';
 import { BOARD_IDS, BOARDS, type BoardId } from '../sim/boards';
 import { R_BUZZER, R_MOTOR, type Reading } from '../sim/circuit';
 import { ldrOhms, type LedColor, type Part } from '../sim/types';
-import { useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { PART_NAME, useBoard, useParts, useStore, WIRE_COLORS, type Tool } from '../store';
 import { MODULE_PINS, type PartProps, type PartType } from '../sim/types';
 import { Bench } from '../three/Bench';
@@ -191,8 +191,10 @@ export function SelectedPart() {
   return part ? <Inspector part={part} /> : null;
 }
 
-function Palette() {
-  const { tool, setTool, resetView, clearBoard, setBoard } = useStore();
+function Palette({ inspect }: { inspect: boolean }) {
+  const { tool, setTool, resetView, clearBoard, setBoard, selected } = useStore();
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (inspect && selected) scroller.current?.scrollTo({ top: 0 }); }, [inspect, selected]);
   const parts = useParts();
   const board = useBoard();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -209,7 +211,8 @@ function Palette() {
     useStore.getState().importFile(await file.text());
   };
   return (
-    <div className="palette">
+    <div className="palette" ref={scroller}>
+      {inspect && <SelectedPart />}
       <div className="kit" role="toolbar" aria-label="Alat">
         <div className="group board" role="group" aria-label="Board">
           <h3>Board</h3>
@@ -239,7 +242,21 @@ function Palette() {
   );
 }
 
-export function Workbench({ narrow }: { narrow: boolean }) {
+export type Panels = { lesson: boolean; code: boolean };
+
+/** tombol di ujung bilah atas untuk membuka atau menutup panel samping (hanya di komputer) */
+function PanelToggle({ side, open, onClick }: { side: 'lesson' | 'code'; open: boolean; onClick: () => void }) {
+  const name = side === 'lesson' ? 'Misi' : 'Kode';
+  const arrow = (side === 'lesson') === open ? '‹' : '›';
+  const title = `${open ? 'Sembunyikan' : 'Tampilkan'} panel ${name}`;
+  return (
+    <button className={`peek peek-${side}`} aria-expanded={open} aria-label={title} title={title} onClick={onClick}>
+      {side === 'lesson' ? `${arrow} ${name}` : `${name} ${arrow}`}
+    </button>
+  );
+}
+
+export function Workbench({ narrow, panels, togglePanel }: { narrow: boolean; panels: Panels; togglePanel: (key: keyof Panels) => void }) {
   const { tool, pending, hover, notice, running, live, codeError } = useStore();
   const board = useBoard();
   const help = HELP[tool][pending.length] ?? HELP[tool][0];
@@ -249,8 +266,12 @@ export function Workbench({ narrow }: { narrow: boolean }) {
       {/* semua panel berada di luar area 3D supaya tidak menutupi rangkaian */}
       <div className="bench">
         <div className="bar">
-          <Options />
-          <p className="help">{notice ?? help}</p>
+          <PanelToggle side="lesson" open={panels.lesson} onClick={() => togglePanel('lesson')} />
+          <div className="say">
+            <Options />
+            <p className="help">{notice ?? help}</p>
+          </div>
+          <PanelToggle side="code" open={panels.code} onClick={() => togglePanel('code')} />
         </div>
         <div className="stage"><Bench /></div>
         <div className="status">
@@ -259,7 +280,8 @@ export function Workbench({ narrow }: { narrow: boolean }) {
             : !problem && <p className="muted">Seret untuk memutar, gulir atau cubit untuk zoom.</p>}
         </div>
         {narrow && <SelectedPart />}
-        <Palette />
+        {/* saat panel Kode tertutup, pengatur komponen pindah ke kolom alat */}
+        <Palette inspect={!narrow && !panels.code} />
       </div>
     </section>
   );
