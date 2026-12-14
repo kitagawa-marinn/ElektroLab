@@ -2,6 +2,9 @@ import { SketchError } from './lexer.js';
 import { OBJECT_TYPES, parse, type Expr, type Func, type Program, type Stmt, type Type } from './parser.js';
 
 export interface Host {
+  /** konstanta yang nilainya bergantung papan */
+  constants?: Record<string, number>;
+  wideInt?: boolean;
   pinMode(pin: number, mode: number): void;
   digitalWrite(pin: number, value: number): void;
   digitalRead(pin: number): number;
@@ -30,7 +33,7 @@ interface Slot { type: Type; value: Value; isConst: boolean }
 const CONSTANTS: Record<string, [number, Type]> = {
   HIGH: [1, 'int'], LOW: [0, 'int'], INPUT: [0, 'int'], OUTPUT: [1, 'int'], INPUT_PULLUP: [2, 'int'],
   true: [1, 'bool'], false: [0, 'bool'], LED_BUILTIN: [13, 'int'], PI: [Math.PI, 'float'],
-  A0: [14, 'int'], A1: [15, 'int'], A2: [16, 'int'], A3: [17, 'int'], A4: [18, 'int'], A5: [19, 'int'],
+  A0: [14, 'int'], A1: [15, 'int'], A2: [16, 'int'], A3: [17, 'int'], A4: [18, 'int'], A5: [19, 'int'], A6: [20, 'int'], A7: [21, 'int'],
   DEC: [10, 'int'], HEX: [16, 'int'], BIN: [2, 'int'], DHT11: [11, 'int'], DHT22: [22, 'int'],
 };
 
@@ -53,7 +56,7 @@ const METHODS: Record<string, Record<string, [number, number, Type]>> = {
   },
   DHT: { begin: [0, 1, 'void'], readTemperature: [0, 1, 'float'], readHumidity: [0, 0, 'float'] },
 };
-const LIBRARY: Record<string, [string, number]> = { Servo: ['Servo.h', 0], LCD: ['LiquidCrystal_I2C.h', 3], DHT: ['DHT.h', 2] };
+const LIBRARY: Record<string, [string[], number]> = { Servo: [['Servo.h', 'ESP32Servo.h'], 0], LCD: [['LiquidCrystal_I2C.h'], 3], DHT: [['DHT.h'], 2] };
 
 function wrap(type: Type, v: number): number {
   switch (type) {
@@ -160,8 +163,8 @@ function check(program: Program) {
       case 'decl':
         for (const v of s.vars) {
           if (OBJECT_TYPES.includes(s.type)) {
-            const [header, argc] = LIBRARY[s.type];
-            if (!program.includes.has(header)) fail(`Tambahkan #include <${header}> di baris paling atas`, v.line);
+            const [headers, argc] = LIBRARY[s.type];
+            if (!headers.some((h) => program.includes.has(h))) fail(`Tambahkan #include <${headers[0]}> di baris paling atas`, v.line);
             if (v.size !== undefined || v.init) fail(`"${v.name}" tidak bisa berupa array atau diberi nilai "="`, v.line);
             if ((v.args?.length ?? 0) !== argc) fail(`"${v.name}" butuh ${argc} nilai di dalam kurung`, v.line);
             v.args?.forEach(expr);
@@ -209,6 +212,8 @@ type Signal = { s: 'break' } | { s: 'continue' } | { s: 'return'; v: Value } | u
 type Env = { vars: Map<string, Slot>; up: Env | null };
 
 export function* execute(program: Program, host: Host): Run {
+  // di ESP32 int berukuran 32 bit
+  const sized = (t: Type): Type => (!host.wideInt ? t : t === 'int' ? 'long' : t === 'uint' ? 'ulong' : t);
   const globals: Env = { vars: new Map(), up: null };
   const statics = new Map<object, Slot>();
   let depth = 0;
@@ -234,7 +239,7 @@ export function* execute(program: Program, host: Host): Run {
     switch (e.k) {
       case 'num': return e.v;
       case 'str': return e.v;
-      case 'id': return find(env, e.name)?.value ?? CONSTANTS[e.name]?.[0] ?? 1;
+      case 'id': return find(env, e.name)?.value ?? host.constants?.[e.name] ?? CONSTANTS[e.name]?.[0] ?? 1;
       case 'index': {
         const slot = find(env, e.name)!;
         const i = Number(yield* evaluate(e.i, env));
@@ -269,7 +274,7 @@ export function* execute(program: Program, host: Host): Run {
       case 'cond': return yield* evaluate((yield* evaluate(e.c, env)) ? e.a : e.b, env);
       case 'cast': {
         const v = yield* evaluate(e.e, env);
-        return e.to === 'String' ? format(v, e.e.type!) : wrap(e.to, Number(v));
+        return e.to === 'String' ? format(v, e.e.type!) : wrap(sized(e.to), Number(v));
       }
       case 'list': {
         const out: (number | string)[] = [];
@@ -329,7 +334,7 @@ export function* execute(program: Program, host: Host): Run {
     return { get: () => slot.value, set: (v) => (slot.value = convert(slot.type, v)) };
   }
 
-  const convert = (type: Type, v: Value): number | string => (type === 'String' ? String(v) : wrap(type, Number(v)));
+  const convert = (type: Type, v: Value): number | string => (type === 'String' ? String(v) : wrap(sized(type), Number(v)));
 
   function* call(e: Extract<Expr, { k: 'call' }>, env: Env): Run<Value> {
     const args: Value[] = [];

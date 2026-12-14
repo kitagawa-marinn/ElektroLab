@@ -74,7 +74,7 @@ describe('interpreter Arduino', () => {
 describe('misi', () => {
   for (const l of LESSONS.filter((x) => x.check)) {
     it(`${l.id}: solusi lulus`, () => {
-      const r = l.check!(l.solution.parts, l.solution.code);
+      const r = l.check!(l.solution.parts, l.solution.code, l.board);
       expect(r.message, r.message).toBeTruthy();
       expect(r.ok, r.message).toBe(true);
     });
@@ -128,10 +128,10 @@ describe('modul', () => {
 describe('ekspor dan impor', () => {
   it('semua contoh jawaban bisa diekspor lalu diimpor tanpa berubah hasilnya', () => {
     for (const l of LESSONS) {
-      const back = importProject(exportProject({ lessonId: l.id, ...l.solution }));
+      const back = importProject(exportProject({ lessonId: l.id, board: l.board, ...l.solution }));
       expect(back.lessonId).toBe(l.id);
       expect(back.parts.map((p) => [p.type, p.pins])).toEqual(l.solution.parts.map((p) => [p.type, p.pins]));
-      if (l.check) expect(l.check(back.parts, back.code).ok, l.id).toBe(true);
+      if (l.check) expect(l.check(back.parts, back.code, back.board).ok, l.id).toBe(true);
     }
   });
   const file = (parts: unknown) => JSON.stringify({ app: 'elektrolab', version: 1, lessonId: 'led', code: '', parts });

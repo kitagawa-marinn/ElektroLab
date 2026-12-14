@@ -1,5 +1,6 @@
 import { Machine } from '../arduino/machine.js';
 import { SketchError } from '../arduino/lexer.js';
+import type { BoardId } from '../sim/boards.js';
 import type { Part, PartProps, PartType } from '../sim/types.js';
 
 export interface CheckResult { ok: boolean; message: string }
@@ -13,8 +14,10 @@ export interface Lesson {
   hint: string;
   usesCode: boolean;
   starter: string;
+  /** papan bawaan misi; kosong berarti Arduino Uno */
+  board?: BoardId;
   solution: { parts: Part[]; code: string };
-  check?: (parts: Part[], code: string) => CheckResult;
+  check?: (parts: Part[], code: string, board?: BoardId) => CheckResult;
 }
 
 export const EMPTY_SKETCH = `void setup() {
@@ -29,28 +32,41 @@ void loop() {
 const ok = (message: string): CheckResult => ({ ok: true, message });
 const no = (message: string): CheckResult => ({ ok: false, message });
 
-interface Sample { t: number; mA: Map<string, number>; buzzer: boolean; angles: number[]; screen: string }
+interface Sample {
+  t: number; mA: Map<string, number>; buzzer: boolean; angles: number[]; screen: string;
+  /** tegangan motor terbesar */
+  motor: number;
+  /** arus tiap warna LED RGB pertama, mA */
+  rgb: number[];
+}
 
 /** Menjalankan rangkaian tanpa tampilan, dipakai untuk menilai jawaban. */
-export function simulate(parts: Part[], code: string, ms: number, every = 50) {
-  const m = new Machine(parts, code);
+export function simulate(parts: Part[], code: string, ms: number, every = 50, board: BoardId = 'uno', change?: (t: number) => Part[] | null) {
+  const m = new Machine(parts, code, board);
   const samples: Sample[] = [];
+  const warnings = new Set<string>();
   for (let t = every; t <= ms; t += every) {
+    const next = change?.(t - every);
+    if (next) m.setParts(next);
     m.step(every);
     const sol = m.solution();
+    for (const w of sol.warnings) warnings.add(w);
     const mA = new Map<string, number>();
-    let buzzer = false;
+    let buzzer = false, motor = 0;
+    let rgb: number[] = [0, 0, 0];
     for (const p of parts) {
       const r = sol.parts.get(p.id);
       if (p.type === 'led') mA.set(p.id, (r?.i ?? 0) * 1000);
+      if (p.type === 'rgb' && r?.channels) rgb = r.channels.map((i) => i * 1000);
       if (p.type === 'buzzer' && (r?.v ?? 0) > 1.5) buzzer = true;
+      if (p.type === 'motor') motor = Math.max(motor, Math.abs(r?.v ?? 0));
     }
     const angles = [...m.angles.values()];
     const screen = [...m.screens().values()].flatMap((s) => (s.backlight ? s.lines : [])).join('\n');
-    samples.push({ t, mA, buzzer, angles, screen });
+    samples.push({ t, mA, buzzer, angles, screen, motor, rgb });
     if (m.error) break;
   }
-  return { samples, burned: m.burned, error: m.error, warnings: m.solution().warnings };
+  return { samples, burned: m.burned, error: m.error, warnings: [...warnings] };
 }
 
 const setProps = (parts: Part[], type: PartType, props: PartProps) =>
@@ -60,8 +76,8 @@ const lit = (mA: number) => mA >= 1;
 const has = (parts: Part[], type: PartType) => parts.some((p) => p.type === type);
 
 /** Jalankan dan tolak lebih awal bila ada error, korsleting, atau LED putus. */
-function run(parts: Part[], code: string, ms: number) {
-  const res = simulate(parts, code, ms);
+function run(parts: Part[], code: string, ms: number, board: BoardId = 'uno', change?: (t: number) => Part[] | null) {
+  const res = simulate(parts, code, ms, 50, board, change);
   let problem: string | null = null;
   if (res.error) problem = `Kode error di baris ${res.error.line}: ${res.error.message}`;
   else if (res.burned.size) problem = 'Ada LED yang putus karena arusnya terlalu besar. Pasang resistor secara seri.';
@@ -69,9 +85,9 @@ function run(parts: Part[], code: string, ms: number) {
   return { ...res, problem };
 }
 
-const guard = (fn: (parts: Part[], code: string) => CheckResult) => (parts: Part[], code: string) => {
+const guard = (fn: (parts: Part[], code: string, board: BoardId) => CheckResult) => (parts: Part[], code: string, board: BoardId = 'uno') => {
   try {
-    return fn(parts, code);
+    return fn(parts, code, board);
   } catch (err) {
     if (err instanceof SketchError) return no(`Kode error di baris ${err.line}: ${err.message}`);
     throw err;
@@ -95,16 +111,18 @@ const ledOnD8 = () => [
 ];
 
 /** LED harus menyala pada kondisi `on`, mati pada `off`, dan diatur oleh program. */
-function sensorLamp(parts: Part[], code: string, type: PartType, on: PartProps, off: PartProps, praise: string): CheckResult {
-  const a = run(setProps(parts, type, on), code, 800);
-  const b = run(setProps(parts, type, off), code, 800);
+function sensorLamp(parts: Part[], code: string, board: BoardId, type: PartType, on: PartProps, off: PartProps, praise: string): CheckResult {
+  const a = run(setProps(parts, type, on), code, 800, board);
+  const b = run(setProps(parts, type, off), code, 800, board);
   if (a.problem || b.problem) return no((a.problem || b.problem)!);
   const anyLit = (r: typeof a) => [...r.samples.at(-1)!.mA.values()].some(lit);
   if (!anyLit(a)) return no('LED belum menyala saat seharusnya menyala.');
   if (anyLit(b)) return no('LED masih menyala saat seharusnya mati.');
-  if (anyLit(run(setProps(parts, type, on), EMPTY_SKETCH, 200))) return no('LED menyala tanpa program. Biarkan Arduino yang mengatur LED.');
+  if (anyLit(run(setProps(parts, type, on), EMPTY_SKETCH, 200, board))) return no('LED menyala tanpa program. Biarkan Arduino yang mengatur LED.');
   return ok(praise);
 }
+
+const DELAY_SKETCH = 'void setup() {} void loop() { delay(1000); }';
 
 const trafficParts = (): Part[] => {
   const unit = (n: string, col: number, pin: string, color: 'merah' | 'kuning' | 'hijau', wireColor: string) => [
@@ -130,7 +148,7 @@ export const LESSONS: Lesson[] = [
       'Lubang breadboard tersambung di bagian dalam. Lima lubang a–e pada satu kolom adalah satu titik, begitu juga f–j. Celah di tengah memisahkan keduanya.',
       'Jalur panjang bertanda + dan − tersambung mendatar, cocok untuk membagikan 5V dan GND. Arahkan kursor ke lubang untuk melihat sambungannya.',
     ],
-    steps: ['Pilih komponen di bilah bawah.', 'Klik lubang untuk memasang kaki komponen.', 'Tekan Jalankan untuk memberi daya.'],
+    steps: ['Pilih komponen di daftar alat.', 'Klik lubang untuk memasang kaki komponen.', 'Tekan Jalankan untuk memberi daya.'],
     hint: 'Klik komponen dengan alat Pilih untuk membaca tegangan dan arusnya seperti memakai multimeter.',
     usesCode: true,
     starter: EMPTY_SKETCH,
@@ -162,10 +180,10 @@ export const LESSONS: Lesson[] = [
         wire('w2', 'b:a11', 'ard:GND1', BLACK),
       ],
     },
-    check: guard((parts) => {
+    check: guard((parts, _code, board) => {
       if (!has(parts, 'led')) return no('Belum ada LED di papan.');
       if (!has(parts, 'resistor')) return no('Pasang resistor supaya arus LED terbatas.');
-      const r = run(parts, EMPTY_SKETCH, 200);
+      const r = run(parts, EMPTY_SKETCH, 200, board);
       if (r.problem) return no(r.problem);
       const currents = [...r.samples.at(-1)!.mA.values()];
       if (!currents.some(lit)) return no('LED belum menyala. Periksa arah kaki LED dan jalan dari 5V sampai GND.');
@@ -192,10 +210,10 @@ export const LESSONS: Lesson[] = [
         wire('w2', 'b:a11', 'ard:GND1', BLACK),
       ],
     },
-    check: guard((parts) => {
+    check: guard((parts, _code, board) => {
       if (!has(parts, 'button') || !has(parts, 'led')) return no('Butuh satu tombol dan satu LED.');
-      const off = run(setProps(parts, 'button', { pressed: false }), EMPTY_SKETCH, 200);
-      const on = run(setProps(parts, 'button', { pressed: true }), EMPTY_SKETCH, 200);
+      const off = run(setProps(parts, 'button', { pressed: false }), EMPTY_SKETCH, 200, board);
+      const on = run(setProps(parts, 'button', { pressed: true }), EMPTY_SKETCH, 200, board);
       if (off.problem || on.problem) return no((off.problem || on.problem)!);
       if ([...off.samples.at(-1)!.mA.values()].some(lit)) return no('LED sudah menyala walau tombol dilepas. Tombol harus memotong jalur arus.');
       if (![...on.samples.at(-1)!.mA.values()].some(lit)) return no('LED tidak menyala saat tombol ditekan.');
@@ -244,9 +262,9 @@ void loop() {
         wire('w2', 'b:j10', 'ard:GND3', BLACK),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'led')) return no('Pasang LED di breadboard.');
-      const r = run(parts, code, 7000);
+      const r = run(parts, code, 7000, board);
       if (r.problem) return no(r.problem);
       for (const p of parts.filter((q) => q.type === 'led')) {
         const durations: number[] = [];
@@ -315,12 +333,12 @@ void loop() {
 `,
       parts: trafficParts(),
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       const leds = parts.filter((p) => p.type === 'led');
       const colors = ['merah', 'kuning', 'hijau'];
       if (!colors.every((c) => leds.some((l) => (l.props.ledColor ?? 'merah') === c)))
         return no('Butuh LED merah, kuning, dan hijau.');
-      const r = run(parts, code, 20000);
+      const r = run(parts, code, 20000, board);
       if (r.problem) return no(r.problem);
       let order = '';
       for (const s of r.samples) {
@@ -382,16 +400,16 @@ void loop() {
         wire('w4', 'b:j17', 'ard:GND1', BLACK),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'button') || !has(parts, 'led')) return no('Butuh tombol dan LED.');
       const pressed = setProps(parts, 'button', { pressed: true });
-      const off = run(setProps(parts, 'button', { pressed: false }), code, 500);
-      const on = run(pressed, code, 500);
+      const off = run(setProps(parts, 'button', { pressed: false }), code, 500, board);
+      const on = run(pressed, code, 500, board);
       if (off.problem || on.problem) return no((off.problem || on.problem)!);
       const anyLit = (r: typeof on) => [...r.samples.at(-1)!.mA.values()].some(lit);
       if (anyLit(off)) return no('LED menyala padahal tombol dilepas.');
       if (!anyLit(on)) return no('LED tidak menyala saat tombol ditekan.');
-      if (anyLit(run(pressed, EMPTY_SKETCH, 200))) return no('LED menyala tanpa program. Biarkan Arduino yang mengatur LED.');
+      if (anyLit(run(pressed, EMPTY_SKETCH, 200, board))) return no('LED menyala tanpa program. Biarkan Arduino yang mengatur LED.');
       return ok('Arduino berhasil membaca tombolmu.');
     }),
   },
@@ -446,11 +464,11 @@ void loop() {
         wire('w5', 'b:j17', 'ard:GND3', BLACK),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'pot') || !has(parts, 'led')) return no('Butuh potensiometer dan LED.');
       const levels: number[] = [];
       for (const pos of [0.05, 0.5, 0.95]) {
-        const r = run(setProps(parts, 'pot', { pos }), code, 500);
+        const r = run(setProps(parts, 'pot', { pos }), code, 500, board);
         if (r.problem) return no(r.problem);
         levels.push(Math.max(0, ...r.samples.at(-1)!.mA.values()));
       }
@@ -521,10 +539,10 @@ void loop() {
         wire('w5', 'b:j23', 'ard:GND3', BLACK),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'ldr') || !has(parts, 'buzzer')) return no('Butuh LDR dan buzzer.');
-      const bright = run(setProps(parts, 'ldr', { light: 0.9 }), code, 1000);
-      const dark = run(setProps(parts, 'ldr', { light: 0.05 }), code, 1000);
+      const bright = run(setProps(parts, 'ldr', { light: 0.9 }), code, 1000, board);
+      const dark = run(setProps(parts, 'ldr', { light: 0.05 }), code, 1000, board);
       if (bright.problem || dark.problem) return no((bright.problem || dark.problem)!);
       if (bright.samples.slice(5).some((s) => s.buzzer)) return no('Buzzer berbunyi padahal ruangan terang.');
       if (!dark.samples.some((s) => s.buzzer)) return no('Buzzer diam saat gelap. Periksa batas nilai A0 dan kaki (+) buzzer.');
@@ -574,9 +592,9 @@ void loop() {
 `,
       parts: [...powerRails(), part('m1', 'servo', ['b:j5', 'b:j6', 'b:j7']), wire('s1', 'ard:D9', 'b:h5', YELLOW), ...feed('b:h6', 'b:h7', 6, 7)],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'servo')) return no('Pasang servo di breadboard.');
-      const r = run(parts, code, 7000);
+      const r = run(parts, code, 7000, board);
       if (r.problem) return no(r.problem);
       const seen = r.samples.flatMap((s) => s.angles);
       if (!seen.length) return no('Servo belum mendapat daya. Periksa VCC dan GND.');
@@ -655,10 +673,10 @@ void loop() {
         part('m1', 'servo', ['b:j16', 'b:j17', 'b:j18']), wire('s3', 'ard:D9', 'b:h16', YELLOW), ...feed('b:h17', 'b:h18', 17, 18),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'servo') || !has(parts, 'ultrasonic')) return no('Butuh servo dan sensor ultrasonik.');
-      const near = run(setProps(parts, 'ultrasonic', { distance: 10 }), code, 1500);
-      const far = run(setProps(parts, 'ultrasonic', { distance: 100 }), code, 1500);
+      const near = run(setProps(parts, 'ultrasonic', { distance: 10 }), code, 1500, board);
+      const far = run(setProps(parts, 'ultrasonic', { distance: 100 }), code, 1500, board);
       if (near.problem || far.problem) return no((near.problem || far.problem)!);
       const open = near.samples.at(-1)!.angles, closed = far.samples.at(-1)!.angles;
       if (!open.some((a) => a >= 80 && a <= 100)) return no('Saat benda dekat, palang belum terbuka 90°. Periksa TRIG, ECHO, dan SIG.');
@@ -726,10 +744,10 @@ void loop() {
         ...feed('b:h18', 'b:h17', 18, 17), wire('s2', 'ard:A4', 'b:h19', BLUE), wire('s3', 'ard:A5', 'b:h20', '#2b8a3e'),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'lcd') || !has(parts, 'dht')) return no('Butuh LCD dan sensor DHT11.');
       for (const temperature of [24, 31]) {
-        const r = run(setProps(parts, 'dht', { temperature, humidity: 55 }), code, 2500);
+        const r = run(setProps(parts, 'dht', { temperature, humidity: 55 }), code, 2500, board);
         if (r.problem) return no(r.problem);
         const screen = r.samples.at(-1)!.screen;
         if (!screen) return no('Layar belum menyala. Periksa daya, SDA/SCL, lcd.init(), dan lcd.backlight().');
@@ -764,9 +782,9 @@ void loop() {
         ...ledOnD8(),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'pir') || !has(parts, 'led')) return no('Butuh sensor PIR dan LED.');
-      return sensorLamp(parts, code, 'pir', { motion: true }, { motion: false }, 'Lampu gerakmu bekerja.');
+      return sensorLamp(parts, code, board, 'pir', { motion: true }, { motion: false }, 'Lampu gerakmu bekerja.');
     }),
   },
   {
@@ -813,9 +831,236 @@ void loop() {
         ...ledOnD8(),
       ],
     },
-    check: guard((parts, code) => {
+    check: guard((parts, code, board) => {
       if (!has(parts, 'soil') || !has(parts, 'led')) return no('Butuh sensor kelembapan tanah dan LED.');
-      return sensorLamp(parts, code, 'soil', { moisture: 0.1 }, { moisture: 0.9 }, 'Peringatan tanamanmu bekerja.');
+      return sensorLamp(parts, code, board, 'soil', { moisture: 0.1 }, { moisture: 0.9 }, 'Peringatan tanamanmu bekerja.');
+    }),
+  },
+  {
+    id: 'kapasitor',
+    title: 'Lampu yang padam perlahan',
+    goal: 'LED tetap menyala sebentar setelah tombol dilepas, lalu padam.',
+    theory: [
+      'Kapasitor menyimpan muatan listrik. Saat tombol ditekan ia terisi, saat dilepas ia mengosongkan diri lewat LED.',
+      'Lama nyalanya kira-kira sebanding dengan R × C. Dengan 1 kΩ dan 1000 µF, sekitar satu detik.',
+      'Kapasitor elektrolit punya kutub: kaki + ke sisi tombol, kaki − ke GND.',
+    ],
+    steps: [
+      'Susun 5V → tombol → sebuah kolom.',
+      'Dari kolom itu, pasang kapasitor ke kolom GND (klik kaki + dulu).',
+      'Dari kolom yang sama, pasang resistor 1 kΩ → LED → GND.',
+      'Tekan Jalankan, tahan tombol sebentar, lalu lepas dan perhatikan LED.',
+    ],
+    hint: 'Kapasitor dipasang sejajar (paralel) dengan resistor dan LED, bukan seri.',
+    usesCode: false,
+    starter: EMPTY_SKETCH,
+    solution: {
+      code: EMPTY_SKETCH,
+      parts: [
+        wire('w1', 'ard:5V', 'b:a3', RED),
+        part('s1', 'button', ['b:b3', 'b:b6']),
+        part('k1', 'capacitor', ['b:c6', 'b:c9'], { capacitance: 1000 }),
+        wire('w2', 'b:a9', 'ard:GND1', BLACK),
+        part('r1', 'resistor', ['b:d6', 'b:d12'], { ohms: 1000 }),
+        part('l1', 'led', ['b:c12', 'b:c13'], { ledColor: 'kuning' }),
+        wire('w3', 'b:a13', 'ard:GND2', BLACK),
+      ],
+    },
+    check: guard((parts, _code, board) => {
+      if (!has(parts, 'capacitor') || !has(parts, 'button') || !has(parts, 'led')) return no('Butuh tombol, kapasitor, dan LED.');
+      // tombol ditahan dari 0,2 sampai 1,2 detik
+      const down = setProps(parts, 'button', { pressed: true }), up = setProps(parts, 'button', { pressed: false });
+      const r = run(up, DELAY_SKETCH, 7000, board, (t) => (t === 200 ? down : t === 1200 ? up : null));
+      if (r.problem) return no(r.problem);
+      const litAt = (t: number) => [...r.samples.find((x) => x.t === t)!.mA.values()].some(lit);
+      if (litAt(150)) return no('LED sudah menyala sebelum tombol ditekan.');
+      if (!litAt(1150)) return no('LED belum menyala saat tombol ditahan.');
+      if (!litAt(1400)) return no('LED langsung padam saat tombol dilepas. Pasang kapasitor yang cukup besar, sejajar dengan LED dan resistornya.');
+      if (litAt(7000)) return no('LED tidak pernah padam. Pastikan tombol yang menjadi jalan dari 5V.');
+      return ok('Kapasitormu menyimpan muatan dan membuat LED padam perlahan.');
+    }),
+  },
+  {
+    id: 'motor-transistor',
+    title: 'Motor dengan transistor',
+    goal: 'Motor berputar 1 detik dan berhenti 1 detik, diatur dari pin 9.',
+    theory: [
+      'Pin Arduino hanya sanggup 40 mA, sedangkan motor butuh jauh lebih banyak. Transistor NPN bekerja sebagai sakelar: arus kecil di basis (B) membuka arus besar dari kolektor (C) ke emitor (E).',
+      'Basis selalu diberi resistor, sekitar 1 kΩ. Motor boleh memakai baterai, asalkan GND baterai disambung ke GND Arduino.',
+      'Pada alat asli, pasang dioda terbalik di kaki motor untuk meredam lonjakan tegangan saat motor dimatikan.',
+    ],
+    steps: [
+      'Transistor: kaki C, B, E di tiga kolom berurutan.',
+      'Pin 9 → resistor 1 kΩ → B. E → GND.',
+      'Motor: dari + baterai ke C. − baterai ke GND Arduino.',
+      'Tulis kode yang menyalakan dan mematikan pin 9 tiap detik.',
+    ],
+    hint: 'digitalWrite(9, HIGH); delay(1000); digitalWrite(9, LOW); delay(1000);',
+    usesCode: true,
+    starter: `void setup() {
+  pinMode(9, OUTPUT);
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `void setup() {
+  pinMode(9, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(9, HIGH);
+  delay(1000);
+  digitalWrite(9, LOW);
+  delay(1000);
+}
+`,
+      parts: [
+        part('v1', 'battery', ['r:tp:1', 'r:tn:1']),
+        wire('g1', 'r:tn:3', 'ard:GND3', BLACK),
+        part('q1', 'transistor', ['b:j15', 'b:j16', 'b:j17']),
+        wire('s1', 'ard:D9', 'b:j10', YELLOW),
+        part('r1', 'resistor', ['b:h10', 'b:h16'], { ohms: 1000 }),
+        wire('g2', 'b:h17', 'r:tn:17', BLACK),
+        part('m1', 'motor', ['r:tp:14', 'b:h15']),
+        part('d1', 'diode', ['b:g15', 'r:tp:19']),
+      ],
+    },
+    check: guard((parts, code, board) => {
+      if (!has(parts, 'motor') || !has(parts, 'transistor')) return no('Butuh motor DC dan transistor.');
+      const r = run(parts, code, 4000, board);
+      if (r.problem) return no(r.problem);
+      const share = (test: (v: number) => boolean) => r.samples.filter((x) => test(x.motor)).length / r.samples.length;
+      if (share((v) => v >= 4) < 0.2) return no('Motor belum berputar. Periksa urutan kaki C, B, E, resistor basis, dan sumber daya motor.');
+      if (share((v) => v < 1.5) < 0.2) return no('Motor harus berhenti 1 detik di antara putarannya.');
+      if (run(parts, DELAY_SKETCH, 500, board).samples.some((x) => x.motor > 1.5)) return no('Motor berputar tanpa program. Biarkan pin 9 yang mengatur lewat transistor.');
+      return ok('Transistormu berhasil menggerakkan motor.');
+    }),
+  },
+  {
+    id: 'rgb',
+    title: 'Tiga warna dalam satu LED',
+    goal: 'LED RGB bergantian merah, hijau, lalu biru.',
+    theory: [
+      'LED RGB berisi tiga LED dalam satu kubah. Kaki GND dipakai bersama.',
+      'Menyalakan dua warna sekaligus menghasilkan campuran, misalnya merah + biru menjadi ungu.',
+    ],
+    steps: [
+      'Pasang LED RGB: urutan kakinya R, GND, G, B.',
+      'R, G, B masing-masing lewat resistor 220 Ω ke pin 9, 10, 11.',
+      'Nyalakan satu warna selama 1 detik, bergantian.',
+    ],
+    hint: 'Saat satu pin HIGH, buat dua pin lainnya LOW.',
+    usesCode: true,
+    starter: `void setup() {
+  pinMode(9, OUTPUT);
+  pinMode(10, OUTPUT);
+  pinMode(11, OUTPUT);
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `void setup() {
+  pinMode(9, OUTPUT);
+  pinMode(10, OUTPUT);
+  pinMode(11, OUTPUT);
+}
+
+void warna(int merah, int hijau, int biru) {
+  digitalWrite(9, merah);
+  digitalWrite(10, hijau);
+  digitalWrite(11, biru);
+  delay(1000);
+}
+
+void loop() {
+  warna(HIGH, LOW, LOW);
+  warna(LOW, HIGH, LOW);
+  warna(LOW, LOW, HIGH);
+}
+`,
+      parts: [
+        part('c1', 'rgb', ['b:j14', 'b:j15', 'b:j16', 'b:j17']),
+        wire('g1', 'b:h15', 'ard:GND3', BLACK),
+        wire('s1', 'ard:D9', 'b:j8', RED), part('r1', 'resistor', ['b:h8', 'b:h14'], { ohms: 220 }),
+        wire('s2', 'ard:D10', 'b:j10', '#2b8a3e'), part('r2', 'resistor', ['b:g10', 'b:g16'], { ohms: 220 }),
+        wire('s3', 'ard:D11', 'b:j12', BLUE), part('r3', 'resistor', ['b:f12', 'b:f17'], { ohms: 220 }),
+      ],
+    },
+    check: guard((parts, code, board) => {
+      if (!has(parts, 'rgb')) return no('Belum ada LED RGB di papan.');
+      const r = run(parts, code, 6000, board);
+      if (r.problem) return no(r.problem);
+      const alone = (k: number) => r.samples.filter((x) => x.rgb.every((mA, i) => lit(mA) === (i === k))).length;
+      const missing = ['merah', 'hijau', 'biru'].filter((_, k) => alone(k) < 8);
+      if (missing.length) return no(`Warna ${missing.join(' dan ')} belum tampil sendirian selama sekitar 1 detik.`);
+      return ok('LED RGB-mu berganti warna.');
+    }),
+  },
+  {
+    id: 'esp32-redup',
+    title: 'ESP32: peredup lampu',
+    goal: 'Atur terang LED dengan potensiometer memakai ESP32.',
+    theory: [
+      'ESP32 bekerja pada 3,3 V. Jangan beri 5 V ke pinnya, jadi potensiometer disambung ke 3V3.',
+      'analogRead di ESP32 bernilai 0–4095 (12 bit), sedangkan analogWrite tetap 0–255.',
+      'GPIO 34, 35, 36, dan 39 hanya bisa dipakai sebagai masukan.',
+    ],
+    steps: [
+      'Pastikan Board yang dipilih ESP32.',
+      'Potensiometer: kaki pinggir ke 3V3 dan GND, kaki tengah ke GPIO34.',
+      'LED + resistor 220 Ω di GPIO23.',
+      'Baca GPIO34, ubah ke 0–255 dengan map(), lalu analogWrite ke GPIO23.',
+    ],
+    hint: 'analogWrite(23, map(analogRead(34), 0, 4095, 0, 255));',
+    usesCode: true,
+    board: 'esp32',
+    starter: `void setup() {
+  pinMode(23, OUTPUT);
+  Serial.begin(115200);
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `void setup() {
+  pinMode(23, OUTPUT);
+  Serial.begin(115200);
+}
+
+void loop() {
+  int nilai = analogRead(34);
+  Serial.println(nilai);
+  analogWrite(23, map(nilai, 0, 4095, 0, 255));
+  delay(50);
+}
+`,
+      parts: [
+        wire('pv', 'ard:3V3', 'r:bp:1', RED), wire('pg', 'ard:GND2', 'r:bn:1', BLACK),
+        part('p1', 'pot', ['b:j3', 'b:j4', 'b:j5'], { pos: 0.5 }),
+        ...feed('b:h3', 'b:h5', 3, 5), wire('s1', 'ard:D34', 'b:h4', BLUE),
+        wire('o1', 'ard:D23', 'b:j12', YELLOW),
+        part('r1', 'resistor', ['b:i12', 'b:i16'], { ohms: 220 }),
+        part('l1', 'led', ['b:h16', 'b:h17'], { ledColor: 'merah' }),
+        wire('o2', 'b:j17', 'ard:GND1', BLACK),
+      ],
+    },
+    check: guard((parts, code, board) => {
+      if (board !== 'esp32') return no('Misi ini memakai ESP32. Ganti pilihan Board di daftar alat.');
+      if (!has(parts, 'pot') || !has(parts, 'led')) return no('Butuh potensiometer dan LED.');
+      const a = run(setProps(parts, 'pot', { pos: 0.1 }), code, 500, board);
+      const b = run(setProps(parts, 'pot', { pos: 0.9 }), code, 500, board);
+      if (a.problem || b.problem) return no((a.problem || b.problem)!);
+      const level = (r: typeof a) => Math.max(0, ...r.samples.at(-1)!.mA.values());
+      if (Math.abs(level(a) - level(b)) < 2) return no('Terang LED belum mengikuti putaran potensiometer. Periksa GPIO34, GPIO23, dan map() 0–4095.');
+      return ok('Peredup lampu ESP32-mu bekerja.');
     }),
   },
 ];

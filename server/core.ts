@@ -2,6 +2,7 @@
 import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { withTimeLimit } from '../src/arduino/machine.js';
 import { LESSONS } from '../src/lessons/lessons.js';
+import { asBoard } from '../src/sim/boards.js';
 import { cleanParts, MAX_CODE } from '../src/sim/io.js';
 import { createLimiter } from './limiter.js';
 import { Conflict, type Store } from './store.js';
@@ -239,8 +240,9 @@ export function createApi(store: Store, now: () => number = Date.now) {
       if (typeof body.code !== 'string' || body.code.length > MAX_CODE) fail(400, 'Kode terlalu panjang.');
       let result;
       try {
-        const parts = cleanParts(body.parts);
-        result = withTimeLimit(GRADING_MS, () => lesson!.check!(parts, body.code as string));
+        const board = asBoard(body.board);
+        const parts = cleanParts(body.parts, board);
+        result = withTimeLimit(GRADING_MS, () => lesson!.check!(parts, body.code as string, board));
       } catch (err) {
         return fail(400, `Rangkaian tidak bisa dinilai: ${(err as Error).message}`);
       }

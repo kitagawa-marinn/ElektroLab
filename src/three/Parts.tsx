@@ -2,8 +2,10 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo, type ReactNode } from 'react';
 import { CatmullRomCurve3, Quaternion, TubeGeometry, Vector3 } from 'three';
 import { pinPosition } from '../sim/board';
+import type { BoardId } from '../sim/boards';
 import { MODULE_PINS, type LedColor, type Part, type PartProps } from '../sim/types';
-import { ModuleBody, moduleTop } from './Modules';
+import { BatteryBody, CapacitorBody, DiodeBody, MotorBody } from './Extras';
+import { Fadeable, ModuleBody, moduleTop } from './Modules';
 import { Label } from './labels';
 
 type V3 = [number, number, number];
@@ -51,10 +53,15 @@ export interface PartViewProps {
   onPick?: (e: ThreeEvent<MouseEvent>) => void;
   faded?: boolean;
   onPress?: (patch: PartProps) => void;
+  board?: BoardId;
+  channels?: number[];
+  engaged?: boolean;
+  /** urutan baterai, menentukan tempatnya di samping papan */
+  slot?: number;
 }
 
-export function PartView({ part, current = 0, voltage = 0, burned, powered, angle, screen, selected, positions, faded, onPick, onPress }: PartViewProps) {
-  const p = positions ?? part.pins.map(pinPosition);
+export function PartView({ part, current = 0, voltage = 0, burned, powered, angle, screen, selected, positions, faded, onPick, onPress, board, channels, engaged, slot = 0 }: PartViewProps) {
+  const p = positions ?? part.pins.map((id) => pinPosition(id, board));
   const [a, b] = p;
   const last = p[p.length - 1];
   const mid: V3 = [(a[0] + last[0]) / 2, 0, (a[2] + last[2]) / 2];
@@ -217,9 +224,25 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
         <Tube points={zig} radius={0.07} color="#9a3b1b" />
       </>
     );
+  } else if (part.type === 'capacitor') {
+    top = 4.4;
+    body = <Fadeable faded={faded}><CapacitorBody a={a} b={b} mid={mid} plus={!positions} /></Fadeable>;
+  } else if (part.type === 'diode') {
+    body = <DiodeBody a={a} b={b} mid={mid} />;
+  } else if (part.type === 'motor') {
+    top = 5.6;
+    body = <Fadeable faded={faded}><MotorBody a={a} b={b} mid={mid} voltage={voltage} /></Fadeable>;
+  } else if (part.type === 'battery') {
+    top = 6.4;
+    const at: V3 = positions ? [mid[0], 0, mid[2] - 3] : [17, 0, -20 + slot * 6];
+    body = <Fadeable faded={faded}><BatteryBody a={a} b={b} at={at} /></Fadeable>;
+    // penanda pilihan diletakkan di atas baterai, bukan di tengah kabelnya
+    mid[0] = at[0];
+    mid[2] = at[2];
   } else if (MODULE_PINS[part.type]) {
     top = moduleTop(part.type);
-    body = <ModuleBody part={part} points={p} mid={mid} powered={powered} angle={angle} screen={screen} faded={faded} />;
+    body = <ModuleBody part={part} points={p} mid={mid} powered={powered} angle={angle} screen={screen} faded={faded}
+      channels={channels} burned={burned} engaged={engaged} onToggle={onPress && ((on) => onPress({ on }))} />;
   }
 
   return (

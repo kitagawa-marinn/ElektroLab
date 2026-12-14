@@ -1,16 +1,18 @@
 // Bilah alat, inspektur ("multimeter"), dan pesan di atas meja 3D.
 import { describePin } from '../sim/board';
-import { R_BUZZER } from '../sim/circuit';
+import { BOARD_IDS, BOARDS, type BoardId } from '../sim/boards';
+import { R_BUZZER, R_MOTOR, type Reading } from '../sim/circuit';
 import { ldrOhms, type LedColor, type Part } from '../sim/types';
 import { useRef, useState } from 'react';
-import { PART_NAME, useParts, useStore, WIRE_COLORS, type Tool } from '../store';
+import { PART_NAME, useBoard, useParts, useStore, WIRE_COLORS, type Tool } from '../store';
 import { MODULE_PINS, type PartProps, type PartType } from '../sim/types';
 import { Bench } from '../three/Bench';
 import { LED_HEX } from '../three/Parts';
 
 const TOOL_GROUPS: { title: string; tools: [Tool, string][] }[] = [
   { title: 'Alat', tools: [['select', 'Pilih'], ['delete', 'Hapus']] },
-  { title: 'Komponen', tools: [['wire', 'Kabel'], ['resistor', 'Resistor'], ['led', 'LED'], ['button', 'Tombol'], ['pot', 'Potensio'], ['buzzer', 'Buzzer'], ['ldr', 'LDR']] },
+  { title: 'Komponen', tools: [['wire', 'Kabel'], ['resistor', 'Resistor'], ['led', 'LED'], ['rgb', 'LED RGB'], ['button', 'Tombol'], ['switch', 'Sakelar'], ['pot', 'Potensio'], ['buzzer', 'Buzzer'], ['ldr', 'LDR']] },
+  { title: 'Elektronika', tools: [['capacitor', 'Kapasitor'], ['diode', 'Dioda'], ['transistor', 'Transistor'], ['battery', 'Baterai'], ['motor', 'Motor DC'], ['relay', 'Relay']] },
   { title: 'Sensor & modul', tools: [['servo', 'Servo'], ['lcd', 'LCD'], ['ultrasonic', 'Ultrasonik'], ['dht', 'Suhu'], ['pir', 'Gerak'], ['gas', 'Gas'], ['soil', 'Tanah']] },
 ];
 const moduleHelp = (type: PartType): [string] => [`${PART_NAME[type]}: klik lubang paling kiri. Kaki: ${MODULE_PINS[type]!.join(', ')}.`];
@@ -27,6 +29,7 @@ const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; 
 };
 export const RESISTORS = [100, 220, 330, 1000, 4700, 10000, 100000];
 export const formatOhms = (r: number) => (r >= 1000 ? `${+(r / 1000).toFixed(1)} kΩ` : `${Math.round(r)} Ω`);
+const CAPACITORS = [10, 100, 470, 1000];
 
 const HELP: Record<Tool, [string, string?]> = {
   select: ['Klik komponen di papan untuk melihat dan mengaturnya.'],
@@ -40,10 +43,23 @@ const HELP: Record<Tool, [string, string?]> = {
   ldr: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
   servo: moduleHelp('servo'), lcd: moduleHelp('lcd'), ultrasonic: moduleHelp('ultrasonic'), dht: moduleHelp('dht'),
   pir: moduleHelp('pir'), gas: moduleHelp('gas'), soil: moduleHelp('soil'),
+  rgb: moduleHelp('rgb'), switch: moduleHelp('switch'), relay: moduleHelp('relay'), transistor: moduleHelp('transistor'),
+  capacitor: ['Klik lubang untuk kaki (+).', 'Klik lubang untuk kaki (−).'],
+  diode: ['Klik lubang untuk anoda (+).', 'Klik lubang untuk katoda (−, sisi bergaris).'],
+  battery: ['Klik lubang untuk kutub (+) baterai, misalnya jalur +.', 'Klik lubang untuk kutub (−).'],
+  motor: ['Klik lubang untuk kabel pertama motor.', 'Klik lubang untuk kabel kedua.'],
 };
 
 function Options() {
-  const { tool, ohms, ledColor, wireColor, setOption } = useStore();
+  const { tool, ohms, ledColor, wireColor, capacitance, setOption } = useStore();
+  if (tool === 'capacitor')
+    return (
+      <label className="options">Nilai
+        <select value={capacitance} onChange={(e) => setOption({ capacitance: Number(e.target.value) })}>
+          {CAPACITORS.map((c) => <option key={c} value={c}>{c} µF</option>)}
+        </select>
+      </label>
+    );
   if (tool === 'resistor')
     return (
       <label className="options">Nilai
@@ -71,11 +87,28 @@ function Options() {
   return null;
 }
 
+const volts = (v: number) => `${v.toFixed(2)} V`;
+const amps = (a: number) => `${(a * 1000).toFixed(1)} mA`;
+
+/** angka "multimeter" tiap jenis komponen: [nilai, keterangan] */
+function measure(part: Part, r: Reading, volt: (id: string) => number): string[][] {
+  if (part.type === 'pot') return [[volts(r.v), ''], [volts(volt(part.pins[1])), 'di tengah']];
+  if (part.type === 'transistor') return [[volts(r.v), 'C ke E'], [amps(r.i), 'kolektor'], [amps(r.ib ?? 0), 'basis']];
+  if (part.type === 'rgb') return ['merah', 'hijau', 'biru'].map((name, k) => [amps(r.channels?.[k] ?? 0), name]);
+  if (part.type === 'switch') return [];
+  // arus baterai keluar dari kutub +, jadi tandanya dibalik
+  if (part.type === 'battery') return [[volts(r.v), ''], [amps(-r.i), 'keluar']];
+  return [[volts(r.v), ''], [amps(r.i), '']];
+}
+
 function Inspector({ part }: { part: Part }) {
   const { patchPart, removePart, select, running, live } = useStore();
+  const board = useBoard();
   const r = live.readings.get(part.id);
   const burned = live.burned.has(part.id);
-  const ohms = part.type === 'resistor' ? part.props.ohms ?? 220 : part.type === 'buzzer' ? R_BUZZER : part.type === 'ldr' ? ldrOhms(part.props.light ?? 0.7) : null;
+  const names = MODULE_PINS[part.type];
+  const isModule = !!names && !['pot', 'transistor', 'rgb', 'switch', 'relay'].includes(part.type);
+  const meter = part.type !== 'wire' && !isModule && part.type !== 'relay' && part.type !== 'switch';
   return (
     <aside className="inspector" aria-label="Komponen terpilih">
       <header>
@@ -83,12 +116,13 @@ function Inspector({ part }: { part: Part }) {
         <button className="ghost" onClick={() => select(null)}>Tutup</button>
       </header>
       <p className="muted">
-        {MODULE_PINS[part.type] ? part.pins.map((q, i) => `${MODULE_PINS[part.type]![i]} di ${q.slice(2)}`).join(', ') : part.pins.map(describePin).join(' ke ')}
+        {names ? part.pins.map((q, i) => `${names[i]} di ${q.slice(2)}`).join(', ') : part.pins.map((q) => describePin(q, board)).join(' ke ')}
       </p>
-      {MODULE_PINS[part.type] && part.type !== 'pot' && (
+      {(isModule || part.type === 'relay') && (
         <p className={running && live.powered.has(part.id) ? 'power-on' : 'muted'}>
           {!running ? 'Jalankan untuk menyalakan' : live.powered.has(part.id) ? 'Modul mendapat daya' : 'Belum ada daya: periksa VCC dan GND'}
           {part.type === 'servo' && running && live.angles.has(part.id) ? `, sudut ${live.angles.get(part.id)}°` : ''}
+          {part.type === 'relay' && running && live.powered.has(part.id) ? (live.engaged.has(part.id) ? ', COM tersambung ke NO' : ', COM tersambung ke NC') : ''}
         </p>
       )}
       {CONTROLS[part.type]?.map((c) => (
@@ -100,14 +134,10 @@ function Inspector({ part }: { part: Part }) {
       {part.type === 'pir' && (
         <label className="check"><input type="checkbox" checked={!!part.props.motion} onChange={(e) => patchPart(part.id, { motion: e.target.checked })} /> Ada gerakan di depan sensor</label>
       )}
-      {(!MODULE_PINS[part.type] || part.type === 'pot') && part.type !== 'wire' && (
+      {meter && (
         <div className="meter" aria-live="off">
-          {running && r ? (
-            <>
-              <span>{r.v.toFixed(2)}<small> V</small></span>
-              <span>{(part.type === 'pot' ? live.volt(part.pins[1]) : r.i * 1000).toFixed(part.type === 'pot' ? 2 : 1)}<small>{part.type === 'pot' ? ' V di tengah' : ' mA'}</small></span>
-            </>
-          ) : <span className="off">Jalankan untuk mengukur</span>}
+          {running && r ? measure(part, r, live.volt).map(([value, note], i) => <span key={i}>{value}{note && <small> {note}</small>}</span>)
+            : <span className="off">Jalankan untuk mengukur</span>}
         </div>
       )}
       {burned && <p className="bad">LED putus karena arus berlebih. Hapus lalu pasang lagi dengan resistor.</p>}
@@ -118,13 +148,27 @@ function Inspector({ part }: { part: Part }) {
           </select>
         </label>
       )}
+      {part.type === 'capacitor' && (
+        <label>Nilai
+          <select value={part.props.capacitance ?? 1000} onChange={(e) => patchPart(part.id, { capacitance: Number(e.target.value) })}>
+            {CAPACITORS.map((v) => <option key={v} value={v}>{v} µF</option>)}
+          </select>
+        </label>
+      )}
+      {part.type === 'buzzer' && <p className="muted">Hambatan {formatOhms(R_BUZZER)}</p>}
+      {part.type === 'motor' && <p className="muted">Hambatan {formatOhms(R_MOTOR)}. Butuh sekitar 100–200 mA, terlalu besar untuk pin langsung.</p>}
+      {part.type === 'switch' && (
+        <button className="btn" onClick={() => patchPart(part.id, { on: !part.props.on })}>
+          COM tersambung ke {part.props.on ? '2' : '1'}. Geser
+        </button>
+      )}
       {part.type === 'pot' && (
         <label>Putaran {Math.round((part.props.pos ?? 0.5) * 100)}%
           <input type="range" min={0} max={1} step={0.01} value={part.props.pos ?? 0.5} onChange={(e) => patchPart(part.id, { pos: Number(e.target.value) })} />
         </label>
       )}
       {part.type === 'ldr' && (
-        <label>Cahaya {Math.round((part.props.light ?? 0.7) * 100)}% ({formatOhms(ohms!)})
+        <label>Cahaya {Math.round((part.props.light ?? 0.7) * 100)}% ({formatOhms(ldrOhms(part.props.light ?? 0.7))})
           <input type="range" min={0} max={1} step={0.01} value={part.props.light ?? 0.7} onChange={(e) => patchPart(part.id, { light: Number(e.target.value) })} />
         </label>
       )}
@@ -148,8 +192,9 @@ export function SelectedPart() {
 }
 
 function Palette() {
-  const { tool, setTool, resetView, clearBoard } = useStore();
+  const { tool, setTool, resetView, clearBoard, setBoard } = useStore();
   const parts = useParts();
+  const board = useBoard();
   const fileInput = useRef<HTMLInputElement>(null);
   const exportCircuit = () => {
     const { name, text } = useStore.getState().exportFile();
@@ -166,6 +211,12 @@ function Palette() {
   return (
     <div className="palette">
       <div className="kit" role="toolbar" aria-label="Alat">
+        <div className="group board" role="group" aria-label="Board">
+          <h3>Board</h3>
+          <select value={board} aria-label="Jenis board" onChange={(e) => setBoard(e.target.value as BoardId)}>
+            {BOARD_IDS.map((id) => <option key={id} value={id}>{BOARDS[id].short}</option>)}
+          </select>
+        </div>
         {TOOL_GROUPS.map((group) => (
           <div className="group" key={group.title} role="group" aria-label={group.title}>
             <h3>{group.title}</h3>
@@ -190,6 +241,7 @@ function Palette() {
 
 export function Workbench({ narrow }: { narrow: boolean }) {
   const { tool, pending, hover, notice, running, live, codeError } = useStore();
+  const board = useBoard();
   const help = HELP[tool][pending.length] ?? HELP[tool][0];
   const problem = live.warnings[0] ?? (live.burned.size ? 'Ada LED yang putus. Periksa resistornya.' : null) ?? codeError?.message ?? null;
   return (
@@ -203,7 +255,7 @@ export function Workbench({ narrow }: { narrow: boolean }) {
         <div className="stage"><Bench /></div>
         <div className="status">
           {problem && <p className="alert" role="alert">{problem}</p>}
-          {hover ? <p className="probe">{describePin(hover)}{running ? `: ${live.volt(hover).toFixed(2)} V` : ''}</p>
+          {hover ? <p className="probe">{describePin(hover, board)}{running ? `: ${live.volt(hover).toFixed(2)} V` : ''}</p>
             : !problem && <p className="muted">Seret untuk memutar, gulir atau cubit untuk zoom.</p>}
         </div>
         {narrow && <SelectedPart />}

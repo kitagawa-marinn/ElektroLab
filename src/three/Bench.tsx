@@ -1,7 +1,7 @@
 import { OrbitControls } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useRef, type ComponentRef } from 'react';
-import { useParts, useStore } from '../store';
+import { useBoard, useParts, useStore } from '../store';
 import { ArduinoModel, Breadboard, Highlights } from './Boards';
 import { PartView } from './Parts';
 
@@ -37,6 +37,9 @@ function Circuit() {
   const angles = useStore((s) => s.live.angles);
   const screens = useStore((s) => s.live.screens);
   const tool = useStore((s) => s.tool);
+  const engaged = useStore((s) => s.live.engaged);
+  const board = useBoard();
+  const batteries = parts.filter((p) => p.type === 'battery').map((p) => p.id);
   const picking = tool === 'select' || tool === 'delete';
   return (
     <>
@@ -44,7 +47,8 @@ function Circuit() {
         const r = readings.get(part.id);
         return (
           <PartView
-            key={part.id} part={part} current={r?.i} voltage={r?.v} burned={burned.has(part.id)} selected={selected === part.id}
+            key={part.id} part={part} board={board} channels={r?.channels} engaged={engaged.has(part.id)} slot={batteries.indexOf(part.id)}
+            current={r?.i} voltage={r?.v} burned={burned.has(part.id)} selected={selected === part.id}
             powered={powered.has(part.id)} angle={angles.get(part.id)} screen={screens.get(part.id)} faded={!picking}
             // saat memasang komponen, klik diteruskan ke lubang di bawahnya
             onPick={picking ? (e) => { e.stopPropagation(); useStore.getState().clickPart(part.id); } : undefined}
@@ -59,6 +63,7 @@ function Circuit() {
 export function Bench() {
   const led13 = useStore((s) => s.live.led13);
   const running = useStore((s) => s.running);
+  const board = useBoard();
   useEffect(() => {
     const up = () => useStore.getState().releaseButtons();
     window.addEventListener('pointerup', up);
@@ -77,7 +82,7 @@ export function Bench() {
       </mesh>
       <gridHelper args={[240, 48, '#4d81ad', '#3b709e']} position={[0, -1.6, 0]} />
       <Breadboard />
-      <ArduinoModel led13={led13} powered={running} />
+      <ArduinoModel key={board} board={board} led13={led13} powered={running} />
       <Circuit />
       <Highlights />
       <CameraRig />

@@ -57,7 +57,7 @@ function scan(src: string, firstLine: number): Token[] {
 }
 
 const MAX_EXPANDED = 40_000;
-export const LIBRARIES = ['Arduino.h', 'Wire.h', 'Servo.h', 'LiquidCrystal_I2C.h', 'DHT.h'];
+export const LIBRARIES = ['Arduino.h', 'Wire.h', 'Servo.h', 'ESP32Servo.h', 'LiquidCrystal_I2C.h', 'DHT.h'];
 
 /** Tokenisasi + #define sederhana (tanpa argumen). `includes` diisi library yang dipakai. */
 export function lex(source: string, includes: Set<string> = new Set()): Token[] {
@@ -73,6 +73,7 @@ export function lex(source: string, includes: Set<string> = new Set()): Token[] 
       macros.set(m[1], scan(m[3], n + 1));
     } else if (directive === 'include') {
       const name = rest.match(/^[<"]([\w.]+)[>"]/)?.[1];
+      if (/^(WiFi|Bluetooth|BLE)/i.test(name ?? '')) throw new SketchError('WiFi dan Bluetooth belum disimulasikan', n + 1);
       if (!name || !LIBRARIES.includes(name)) throw new SketchError(`Library ${name ?? ''} belum tersedia di simulator`, n + 1);
       includes.add(name);
     } else {

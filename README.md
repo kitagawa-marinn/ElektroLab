@@ -3,9 +3,11 @@
 Platform web untuk belajar elektronika dan Arduino (SMP/SMA/SMK): rangkai komponen 3D di breadboard,
 tulis sketch, lalu lihat hasilnya. Simulasi berjalan di browser; akun kelas memakai satu fungsi server.
 
-- Komponen: kabel, resistor, LED, tombol, potensiometer, buzzer, LDR, servo, LCD 16x2 I2C,
-  ultrasonik HC-SR04, DHT11, PIR, gas MQ-2, dan kelembapan tanah.
-- 12 misi dengan penilaian otomatis dan meja bebas.
+- Board: Arduino Uno, Arduino Nano, dan ESP32 DevKit (logika 3,3 V, ADC 12 bit, int 32 bit).
+- Komponen: kabel, resistor, LED, LED RGB, tombol, sakelar geser, potensiometer, buzzer, LDR, kapasitor,
+  dioda, transistor NPN, baterai 9V, motor DC, modul relay, servo, LCD 16x2 I2C, ultrasonik HC-SR04,
+  DHT11, PIR, gas MQ-2, dan kelembapan tanah.
+- 16 misi dengan penilaian otomatis dan meja bebas.
 - Ekspor dan impor rangkaian beserta kodenya sebagai file JSON.
 - Akun siswa (kode kelas, nama, PIN) dan rekap nilai untuk guru, bisa diunduh sebagai CSV.
 
@@ -63,8 +65,12 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 - Bahasa Arduino yang didukung: variabel, array 1 dimensi, `#define`, fungsi, `if`, `for`, `while`, `do`,
   `switch`, `String` dasar, `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`,
   `LiquidCrystal_I2C`, dan `DHT`. Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
-- Simulasi arus DC. Belum ada kapasitor, induktor, transistor, atau motor DC.
-- Modul disederhanakan: sensor gas dan tanah hanya keluaran analog, LCD selalu 16x2 di A4/A5.
+- Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Belum ada induktor, PNP, atau MOSFET.
+- Transistor dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
+  sehingga lonjakan tegangan saat dimatikan tidak disimulasikan.
+- ESP32: WiFi, Bluetooth, DAC, sensor sentuh, dan `ledc` belum didukung.
+- Modul disederhanakan: sensor gas dan tanah hanya keluaran analog, LCD selalu 16x2 di pin I2C
+  bawaan (A4/A5, atau GPIO21/22 di ESP32).
 - Pin `INPUT` yang tidak tersambung selalu terbaca `LOW` (di papan asli nilainya acak).
 - Tombol disederhanakan menjadi 2 kaki. Timing hanya perkiraan, tidak setara chip asli.
 - Rekap guru menunjukkan rangkaian yang lulus uji, bukan bukti bahwa siswa mengerjakannya sendiri.

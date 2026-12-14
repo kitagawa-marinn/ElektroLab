@@ -1,6 +1,7 @@
 // Analisis simpul (nodal). Semua sumber dimodelkan sebagai sumber arus Norton
 // sehingga rangkaian korslet pun tetap bisa dihitung.
 import { stripKey } from './board.js';
+import { BOARDS, type BoardId } from './boards.js';
 import { LED_VF, ldrOhms, PART_NAME, type Part, type PartType, type PinState } from './types.js';
 
 const GND = 'ard:GND';
@@ -11,8 +12,25 @@ const R_PULLUP = 35_000;
 const R_INPUT = 100e6;
 const R_LED = 15;
 export const R_BUZZER = 200;
+export const R_MOTOR = 40;
+export const BATTERY_V = 9;
+const R_BATTERY = 2;
+const DIODE_VF = 0.7;
+const R_DIODE = 1;
+/** transistor NPN kecil: tegangan basis-emitor, penguatan arus, keadaan jenuh */
+const VBE = 0.65, R_BASE = 10, BETA = 100, VSAT = 0.1, R_SAT = 2;
+/** hambatan dalam kapasitor, juga membatasi lonjakan arus saat diisi */
+const R_ESR = 10;
+const R_RELAY_IDLE = 5000, R_RELAY_COIL = 70, R_RELAY_IN = 4700;
+const RGB_VF = [2.0, 3.0, 3.0];
 
-export interface Reading { v: number; i: number; peak: number }
+export interface Reading {
+  v: number; i: number; peak: number;
+  /** arus tiap warna LED RGB (merah, hijau, biru) */
+  channels?: number[];
+  /** arus basis transistor */
+  ib?: number;
+}
 
 /** modul: kaki daya, beban, tegangan minimum, dan (bila ada) kaki keluaran analog/digital */
 const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number; min: number; out?: number }>> = {
@@ -23,15 +41,16 @@ const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number
   pir: { vcc: 0, gnd: 2, load: 5000, min: 4.4, out: 1 },
   gas: { vcc: 0, gnd: 1, load: 100, min: 4.4, out: 2 },
   soil: { vcc: 0, gnd: 1, load: 1000, min: 3, out: 2 },
+  relay: { vcc: 0, gnd: 1, load: R_RELAY_IDLE, min: 4.4 },
 };
 const R_OUT = 200;
 
-/** tegangan keluaran sensor sebagai bagian dari VCC */
-function outputLevel(part: Part): number {
+/** tegangan keluaran sensor */
+function outputVolts(part: Part, supply: number): number {
   switch (part.type) {
-    case 'pir': return part.props.motion ? 1 : 0;
-    case 'gas': return 0.05 + (part.props.gas ?? 0.2) * 0.9;
-    case 'soil': return 1 - (part.props.moisture ?? 0.5) * 0.8;
+    case 'pir': return part.props.motion ? Math.min(supply, 3.3) : 0; // keluaran PIR asli 3,3 V
+    case 'gas': return (0.05 + (part.props.gas ?? 0.2) * 0.9) * supply;
+    case 'soil': return (1 - (part.props.moisture ?? 0.5) * 0.8) * supply;
     default: return 0; // ECHO ultrasonik dibaca lewat pulseIn()
   }
 }
@@ -43,14 +62,30 @@ export interface Solution {
   warnings: string[];
   /** modul yang mendapat daya */
   powered: ReadonlySet<string>;
+  /** relay yang sedang menarik */
+  engaged: ReadonlySet<string>;
   /** nama jaringan listrik sebuah lubang; dua lubang tersambung bila namanya sama */
   net: (holeId: string) => string;
 }
 
+export interface SolveOptions {
+  board?: BoardId;
+  /** muatan kapasitor (volt) dan langkah waktunya (detik); tanpa ini kapasitor dianggap terputus */
+  charge?: ReadonlyMap<string, number>;
+  dt?: number;
+}
+
+/** Eliminasi Gauss dengan pivot sebagian (matriks transistor tidak simetris). */
 function gauss(A: number[][], b: number[]): number[] {
   const n = b.length;
   for (let k = 0; k < n; k++) {
-    const piv = A[k][k];
+    let best = k;
+    for (let r = k + 1; r < n; r++) if (Math.abs(A[r][k]) > Math.abs(A[best][k])) best = r;
+    if (best !== k) {
+      [A[k], A[best]] = [A[best], A[k]];
+      [b[k], b[best]] = [b[best], b[k]];
+    }
+    const piv = A[k][k] || GMIN;
     for (let r = k + 1; r < n; r++) {
       const f = A[r][k] / piv;
       if (f === 0) continue;
@@ -62,14 +97,20 @@ function gauss(A: number[][], b: number[]): number[] {
   for (let r = n - 1; r >= 0; r--) {
     let s = b[r];
     for (let c = r + 1; c < n; c++) s -= A[r][c] * x[c];
-    x[r] = s / A[r][r];
+    x[r] = s / (A[r][r] || GMIN);
   }
   return x;
 }
 
 interface Branch { a: number; b: number; g: number; j: number } // i = g*(va-vb) + j
+/** sambungan semikonduktor: menghantar dari a ke b bila tegangannya melewati vf */
+interface Junction { part: Part; a: number; b: number; vf: number; r: number; channel: number }
+interface Transistor { part: Part; c: number; b: number; e: number; base: number }
+type Collector = 'jenuh' | 'aktif' | 'buntu';
 
-export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<string> = new Set()): Solution {
+export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<string> = new Set(), options: SolveOptions = {}): Solution {
+  const board = BOARDS[options.board ?? 'uno'];
+
   // 1. gabungkan lubang yang tersambung (strip breadboard + kabel jumper)
   const parent = new Map<string, string>();
   const find = (k: string): string => {
@@ -104,10 +145,12 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
   ];
   for (const s of supplies) fixed.push({ a: s.n, b: -1, g: 1 / s.r, j: -s.volts / s.r });
 
-  const pinName = (n: number) => (n < 14 ? `D${n}` : `A${n - 14}`);
-  const partBranches: { part: Part; branch: Branch; index: number }[] = [];
-  const leds: { part: Part; a: number; b: number }[] = [];
+  const partBranches: { part: Part; branch: Branch }[] = [];
+  const junctions: Junction[] = [];
+  const transistors: Transistor[] = [];
+  const relays: { part: Part; vcc: number; gnd: number; input: number; com: number; no: number; nc: number }[] = [];
   const modules: { part: Part; vcc: number; gnd: number; out: number | null; spec: NonNullable<(typeof MODULES)[PartType]> }[] = [];
+  const batteries: { part: Part; branch: Branch }[] = [];
   for (const part of parts) {
     if (part.type === 'wire') continue;
     const n = part.pins.map(hole);
@@ -115,62 +158,93 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     if (spec) {
       fixed.push({ a: n[spec.vcc], b: n[spec.gnd], g: 1 / spec.load, j: 0 });
       modules.push({ part, vcc: n[spec.vcc], gnd: n[spec.gnd], out: spec.out === undefined ? null : n[spec.out], spec });
+      if (part.type === 'relay') {
+        relays.push({ part, vcc: n[0], gnd: n[1], input: n[2], com: n[3], no: n[4], nc: n[5] });
+        fixed.push({ a: n[2], b: n[1], g: 1 / R_RELAY_IN, j: 0 });
+      }
       continue;
     }
-    const push = (a: number, b: number, r: number, idx = 0) => {
-      const branch = { a, b, g: 1 / r, j: 0 };
+    const push = (a: number, b: number, r: number, source = 0) => {
+      const branch = { a, b, g: 1 / r, j: -source / r };
       fixed.push(branch);
-      partBranches.push({ part, branch, index: idx });
+      partBranches.push({ part, branch });
+      return branch;
     };
     switch (part.type) {
       case 'resistor': push(n[0], n[1], part.props.ohms ?? 220); break;
       case 'buzzer': push(n[0], n[1], R_BUZZER); break;
+      case 'motor': push(n[0], n[1], R_MOTOR); break;
       case 'ldr': push(n[0], n[1], ldrOhms(part.props.light ?? 0.7)); break;
       case 'button': if (part.props.pressed) push(n[0], n[1], 0.1); break;
-      case 'pot': {
-        const pos = part.props.pos ?? 0.5;
-        push(n[0], n[1], pos * 10_000 + 1, 0);
-        push(n[1], n[2], (1 - pos) * 10_000 + 1, 1);
+      case 'switch': fixed.push({ a: n[1], b: n[part.props.on ? 2 : 0], g: 10, j: 0 }); break;
+      case 'battery': batteries.push({ part, branch: push(n[0], n[1], R_BATTERY, BATTERY_V) }); break;
+      case 'capacitor': {
+        const charge = options.charge?.get(part.id) ?? 0;
+        if (options.dt) push(n[0], n[1], R_ESR + options.dt / ((part.props.capacitance ?? 1000) * 1e-6), charge);
         break;
       }
-      case 'led': if (!burned.has(part.id)) leds.push({ part, a: n[0], b: n[1] }); break;
+      case 'pot': {
+        const pos = part.props.pos ?? 0.5;
+        push(n[0], n[1], pos * 10_000 + 1);
+        fixed.push({ a: n[1], b: n[2], g: 1 / ((1 - pos) * 10_000 + 1), j: 0 });
+        break;
+      }
+      case 'led':
+        if (!burned.has(part.id)) junctions.push({ part, a: n[0], b: n[1], vf: LED_VF[part.props.ledColor ?? 'merah'], r: R_LED, channel: 0 });
+        break;
+      case 'diode': junctions.push({ part, a: n[0], b: n[1], vf: DIODE_VF, r: R_DIODE, channel: 0 }); break;
+      case 'rgb':
+        if (!burned.has(part.id))
+          [n[0], n[2], n[3]].forEach((a, channel) => junctions.push({ part, a, b: n[1], vf: RGB_VF[channel], r: R_LED, channel }));
+        break;
+      case 'transistor':
+        transistors.push({ part, c: n[0], b: n[1], e: n[2], base: junctions.length });
+        junctions.push({ part, a: n[1], b: n[2], vf: VBE, r: R_BASE, channel: 0 });
+        break;
     }
   }
-  const pinNodes = pins.map((_, i) => node(`ard:${pinName(i)}`));
+  const pinNodes = board.io.map((pin) => ({ pin, n: node(`ard:${board.pinName(pin)}`) }));
 
   // 3. irisan waktu PWM: tiap irisan diselesaikan sendiri lalu dirata-rata
   const cuts = new Set([0, 1]);
   for (const p of pins) if (p.mode === 'OUTPUT' && p.pwm !== null) cuts.add(p.pwm);
   const times = [...cuts].sort((x, y) => x - y);
 
-  const slices: { weight: number; V: number[]; branches: Map<string, { i: number; v: number }> }[] = [];
+  const slices: { weight: number; V: number[]; branches: Map<string, Omit<Reading, 'peak'> & { peak?: number }> }[] = [];
   const supplyI = new Map<string, number>();
   const powered = new Set<string>();
+  const engaged = new Set<string>();
   const reversed = new Set<PartType>();
   const pinI = new Map<number, number>();
+  const pinV = new Map<number, number>();
+  const overvolt = new Map<PartType, number>();
+  let batteryShort = false;
+  let capacitorReversed = false;
 
   for (let s = 0; s + 1 < times.length; s++) {
     const t = times[s], weight = times[s + 1] - t;
-    const pinBranches: { pin: number; branch: Branch }[] = [];
-    pins.forEach((p, i) => {
-      const n = pinNodes[i];
+    const pinBranches: { pin: number; output: boolean; branch: Branch }[] = pinNodes.map(({ pin, n }) => {
+      const p = pins[pin];
       let branch: Branch;
       if (p.mode === 'OUTPUT') {
         const high = p.pwm !== null ? p.pwm > t : p.value === 1;
-        branch = { a: n, b: -1, g: 1 / R_PIN, j: high ? -5 / R_PIN : 0 };
+        branch = { a: n, b: -1, g: 1 / R_PIN, j: high ? -board.logic / R_PIN : 0 };
       } else if (p.mode === 'INPUT_PULLUP') {
-        branch = { a: n, b: -1, g: 1 / R_PULLUP, j: -5 / R_PULLUP };
+        branch = { a: n, b: -1, g: 1 / R_PULLUP, j: -board.logic / R_PULLUP };
       } else {
         branch = { a: n, b: -1, g: 1 / R_INPUT, j: 0 };
       }
-      pinBranches.push({ pin: i, branch });
+      return { pin, output: p.mode === 'OUTPUT', branch };
     });
 
-    const on = leds.map(() => false);
+    const on = junctions.map(() => false);
+    const collector: Collector[] = transistors.map(() => 'jenuh');
+    const relayOn = relays.map(() => false);
     let V: number[] = [];
     const supplyV = modules.map(() => 0); // tegangan daya modul (0 = mati)
     const vAt = (i: number) => (i < 0 ? 0 : V[i] ?? 0);
-    for (let iter = 0; iter < 60; iter++) {
+    const rounds = 40 + 4 * (junctions.length + transistors.length + relays.length);
+    for (let iter = 0; iter < rounds; iter++) {
       const size = index.size;
       const A = Array.from({ length: size }, (_, r) => {
         const row = new Array<number>(size).fill(0);
@@ -184,15 +258,28 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       };
       fixed.forEach(stamp);
       pinBranches.forEach((p) => stamp(p.branch));
-      leds.forEach((led, k) => {
-        if (on[k]) {
-          const vf = LED_VF[led.part.props.ledColor ?? 'merah'];
-          stamp({ a: led.a, b: led.b, g: 1 / R_LED, j: -vf / R_LED });
+      junctions.forEach((d, k) => {
+        if (on[k]) stamp({ a: d.a, b: d.b, g: 1 / d.r, j: -d.vf / d.r });
+      });
+      transistors.forEach((q, k) => {
+        if (!on[q.base] || collector[k] === 'buntu') return;
+        if (collector[k] === 'jenuh') return stamp({ a: q.c, b: q.e, g: 1 / R_SAT, j: -VSAT / R_SAT });
+        // aktif: arus kolektor = BETA x arus basis
+        const gm = BETA / R_BASE;
+        for (const [row, sign] of [[q.c, 1], [q.e, -1]] as const) {
+          if (row < 0) continue;
+          if (q.b >= 0) A[row][q.b] += sign * gm;
+          if (q.e >= 0) A[row][q.e] -= sign * gm;
+          rhs[row] += sign * gm * VBE;
         }
+      });
+      relays.forEach((r, k) => {
+        if (relayOn[k]) stamp({ a: r.vcc, b: r.gnd, g: 1 / R_RELAY_COIL, j: 0 });
+        stamp({ a: r.com, b: relayOn[k] ? r.no : r.nc, g: 10, j: 0 });
       });
       modules.forEach((m, k) => {
         if (supplyV[k] && m.out !== null)
-          stamp({ a: m.out, b: m.gnd, g: 1 / R_OUT, j: -(outputLevel(m.part) * supplyV[k]) / R_OUT });
+          stamp({ a: m.out, b: m.gnd, g: 1 / R_OUT, j: -outputVolts(m.part, supplyV[k]) / R_OUT });
       });
       V = gauss(A, rhs);
       let changed = false;
@@ -201,69 +288,118 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
         const now = across >= m.spec.min ? Math.round(across * 10) / 10 : 0;
         if (now !== supplyV[k]) { supplyV[k] = now; changed = true; }
       });
-      // ubah satu LED yang paling "salah" lalu hitung ulang
+      relays.forEach((r, k) => {
+        const active = vAt(r.vcc) - vAt(r.gnd) >= 4.4 && vAt(r.input) - vAt(r.gnd) > 2;
+        if (active !== relayOn[k]) { relayOn[k] = active; changed = true; }
+      });
+      // ubah satu sambungan yang paling "salah" lalu hitung ulang
       let worst = -1, worstErr = 1e-6;
-      leds.forEach((led, k) => {
-        const err = (vAt(led.a) - vAt(led.b)) - LED_VF[led.part.props.ledColor ?? 'merah'];
+      junctions.forEach((d, k) => {
+        const err = vAt(d.a) - vAt(d.b) - d.vf;
         const bad = on[k] ? -err : err;
         if (bad > worstErr) { worst = k; worstErr = bad; }
       });
-      if (worst >= 0) on[worst] = !on[worst];
-      else if (!changed) break;
+      if (worst >= 0) { on[worst] = !on[worst]; continue; }
+      if (changed) continue;
+      // sambungan sudah benar: periksa keadaan kolektor transistor
+      const wrong = transistors.findIndex((q, k) => {
+        if (!on[q.base]) return false;
+        const vce = vAt(q.c) - vAt(q.e);
+        const ib = (vAt(q.b) - vAt(q.e) - VBE) / R_BASE;
+        const state = collector[k];
+        if (state === 'jenuh') {
+          const ic = (vce - VSAT) / R_SAT;
+          if (ic > BETA * ib + 1e-9) collector[k] = 'aktif';
+          else if (ic < -1e-6) collector[k] = 'buntu';
+        } else if (state === 'aktif' ? vce < VSAT - 1e-6 : vce > VSAT + 1e-6) collector[k] = 'jenuh';
+        return collector[k] !== state;
+      });
+      if (wrong < 0) break;
     }
 
     const current = ({ a, b, g, j }: Branch) => g * (vAt(a) - vAt(b)) + j;
-    const readings = new Map<string, { i: number; v: number }>();
-    for (const { part, branch, index: idx } of partBranches) {
-      if (idx === 0) readings.set(part.id, { i: current(branch), v: vAt(branch.a) - vAt(branch.b) });
-    }
-    leds.forEach((led, k) => {
-      const v = vAt(led.a) - vAt(led.b);
-      const vf = LED_VF[led.part.props.ledColor ?? 'merah'];
-      readings.set(led.part.id, { v, i: on[k] ? (v - vf) / R_LED : 0 });
+    const readings = new Map<string, Omit<Reading, 'peak'> & { peak?: number }>();
+    for (const { part, branch } of partBranches)
+      readings.set(part.id, { i: current(branch), v: vAt(branch.a) - vAt(branch.b) });
+    const junctionI = (d: Junction, k: number) => (on[k] ? (vAt(d.a) - vAt(d.b) - d.vf) / d.r : 0);
+    junctions.forEach((d, k) => {
+      const v = vAt(d.a) - vAt(d.b);
+      const i = junctionI(d, k);
+      if (d.part.type === 'transistor') return;
+      if (d.part.type !== 'rgb') return void readings.set(d.part.id, { v, i });
+      const r = readings.get(d.part.id) ?? { v: 0, i: 0, peak: 0, channels: [0, 0, 0] };
+      r.channels![d.channel] = i;
+      r.i += i;
+      r.v = Math.max(r.v, v);
+      r.peak = Math.max(r.peak ?? 0, i);
+      readings.set(d.part.id, r);
+    });
+    transistors.forEach((q, k) => {
+      const vce = vAt(q.c) - vAt(q.e);
+      const ib = junctionI(junctions[q.base], q.base);
+      const ic = !on[q.base] || collector[k] === 'buntu' ? 0
+        : collector[k] === 'jenuh' ? (vce - VSAT) / R_SAT : BETA * ib;
+      readings.set(q.part.id, { v: vce, i: ic, ib });
     });
     modules.forEach((m, k) => {
       const v = vAt(m.vcc) - vAt(m.gnd);
       readings.set(m.part.id, { v, i: v / m.spec.load });
       if (supplyV[k]) powered.add(m.part.id);
       if (v < -3) reversed.add(m.part.type);
+      if (v > 5.6) overvolt.set(m.part.type, v);
     });
+    relays.forEach((r, k) => { if (relayOn[k]) engaged.add(r.part.id); });
     supplies.forEach((sup, k) => {
       const out = -current(fixed[k]);
       supplyI.set(sup.name, Math.max(supplyI.get(sup.name) ?? 0, out));
     });
-    pinBranches.forEach(({ pin, branch }) =>
-      pinI.set(pin, Math.max(pinI.get(pin) ?? 0, Math.abs(current(branch)))));
+    for (const b of batteries) if (Math.abs(current(b.branch)) > 1) batteryShort = true;
+    for (const { part, branch } of partBranches)
+      if (part.type === 'capacitor' && vAt(branch.a) - vAt(branch.b) < -1) capacitorReversed = true;
+    pinBranches.forEach(({ pin, output, branch }) => {
+      pinI.set(pin, Math.max(pinI.get(pin) ?? 0, Math.abs(current(branch))));
+      const v = vAt(branch.a);
+      if (!output && (v > board.logic + 0.4 || v < -0.6)) pinV.set(pin, v);
+    });
     slices.push({ weight, V, branches: readings });
   }
 
   const result = new Map<string, Reading>();
   for (const part of parts) {
-    let v = 0, i = 0, peak = 0;
+    if (part.type === 'wire') continue;
+    let v = 0, i = 0, peak = 0, ib = 0;
+    let channels: number[] | undefined;
     for (const s of slices) {
       const r = s.branches.get(part.id);
       if (!r) continue;
       v += r.v * s.weight;
       i += r.i * s.weight;
-      peak = Math.max(peak, Math.abs(r.i));
+      if (r.ib !== undefined) ib += r.ib * s.weight;
+      if (r.channels) channels = (channels ?? [0, 0, 0]).map((c, k) => c + r.channels![k] * s.weight);
+      peak = Math.max(peak, r.peak ?? Math.abs(r.i));
     }
-    if (part.type !== 'wire') {
-      // komponen tanpa arus (tombol lepas, LED putus) tetap punya tegangan
-      if (!slices[0].branches.has(part.id)) {
-        const a = hole(part.pins[0]), b = hole(part.pins[1]);
-        v = slices.reduce((acc, s) => acc + ((a < 0 ? 0 : s.V[a] ?? 0) - (b < 0 ? 0 : s.V[b] ?? 0)) * s.weight, 0);
-      }
-      result.set(part.id, { v, i, peak });
+    // komponen tanpa arus (tombol lepas, LED putus) tetap punya tegangan
+    if (!slices[0].branches.has(part.id)) {
+      const a = hole(part.pins[0]), b = hole(part.pins[1]);
+      v = slices.reduce((acc, s) => acc + ((a < 0 ? 0 : s.V[a] ?? 0) - (b < 0 ? 0 : s.V[b] ?? 0)) * s.weight, 0);
     }
+    result.set(part.id, { v, i, peak, ...(channels && { channels }), ...(part.type === 'transistor' && { ib }) });
   }
 
   const warnings: string[] = [];
+  const volts = (v: number) => v.toFixed(1).replace('.', ',');
+  const pinText = (pin: number) => board.pinLabel(board.pinName(pin));
   for (const [name, amps] of supplyI)
     if (amps > 0.5) warnings.push(`Korsleting! Jalur ${name} tersambung langsung ke GND. Cabut kabel penyebabnya.`);
+  if (batteryShort) warnings.push('Arus baterai terlalu besar: kutubnya korslet atau tersambung ke 5V.');
   for (const [pin, amps] of pinI)
-    if (amps > 0.04) warnings.push(`Pin ${pinName(pin)} mengalirkan ${Math.round(amps * 1000)} mA (batas 40 mA). Tambahkan resistor.`);
-
+    if (amps > 0.04) warnings.push(`Pin ${pinText(pin)} mengalirkan ${Math.round(amps * 1000)} mA (batas 40 mA). Tambahkan resistor atau transistor.`);
+  for (const [pin, v] of pinV)
+    warnings.push(`Pin ${pinText(pin)} menerima ${volts(v)} V, padahal batasnya ${volts(board.logic)} V. Di alat asli pin bisa rusak.`);
+  for (const [type, v] of overvolt)
+    warnings.push(`${PART_NAME[type]} mendapat ${volts(v)} V, melebihi 5 V. Di alat asli bisa rusak.`);
   for (const type of reversed) warnings.push(`${PART_NAME[type]} terpasang terbalik: VCC dan GND tertukar.`);
+  if (capacitorReversed) warnings.push('Kapasitor terpasang terbalik: kaki + harus di sisi tegangan yang lebih tinggi.');
 
   const volt = (id: string) => {
     const root = find(stripKey(id));
@@ -272,5 +408,5 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     if (n === undefined) return 0;
     return slices.reduce((acc, s) => acc + (s.V[n] ?? 0) * s.weight, 0);
   };
-  return { volt, parts: result, warnings, powered, net: (id) => find(stripKey(id)) };
+  return { volt, parts: result, warnings, powered, engaged, net: (id) => find(stripKey(id)) };
 }

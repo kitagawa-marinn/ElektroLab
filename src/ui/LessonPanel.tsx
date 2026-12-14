@@ -17,7 +17,7 @@ export function LessonPanel() {
   const send = () => {
     const s = useStore.getState();
     const work = s.work[s.lessonId];
-    if (work) void record(s.lessonId, work.parts, work.code);
+    if (work) void record(s.lessonId, work.parts, work.code, work.board);
   };
   const check = () => {
     checkAnswer();

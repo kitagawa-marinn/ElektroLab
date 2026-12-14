@@ -1,7 +1,8 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { useCode, useStore } from '../store';
+import { BOARDS } from '../sim/boards';
+import { useBoard, useCode, useStore } from '../store';
 
-const TOKEN = /(#[^\n]*|\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|Servo|LiquidCrystal_I2C|DHT|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|pulseIn|isnan|DHT11|DHT22|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A[0-5]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
+const TOKEN = /(#[^\n]*|\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|Servo|LiquidCrystal_I2C|DHT|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|pulseIn|isnan|DHT11|DHT22|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A[0-7]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
 const KINDS = ['c', 's', 'k', 'f', 'n'];
 
 function highlight(code: string) {
@@ -18,6 +19,7 @@ function highlight(code: string) {
 export function CodePanel() {
   const code = useCode();
   const { setCode, codeError, running, live } = useStore();
+  const board = useBoard();
   const area = useRef<HTMLTextAreaElement>(null);
 
   const insert = (text: string) => {
@@ -39,7 +41,7 @@ export function CodePanel() {
   return (
     <section className="panel code" aria-label="Kode Arduino">
       <header>
-        <h2>Kode Arduino</h2>
+        <h2>{board === 'uno' ? 'Kode Arduino' : `Kode ${BOARDS[board].short}`}</h2>
         <span className="muted">{running ? `Berjalan ${live.seconds.toFixed(0)} dtk` : 'Belum berjalan'}</span>
       </header>
       <div className="editor">

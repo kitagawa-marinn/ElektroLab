@@ -1,7 +1,7 @@
 import { OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { useState } from 'react';
-import { ARD } from '../sim/board';
+import { BOARDS, type BoardId } from '../sim/boards';
 import type { Part, PartType } from '../sim/types';
 import { ArduinoModel, Breadboard } from '../three/Boards';
 import { bandColors, PartView } from '../three/Parts';
@@ -17,6 +17,12 @@ const ITEMS: Item[] = [
   { id: 'arduino', name: 'Arduino Uno', use: 'Papan mikrokontroler yang menjalankan programmu.',
     facts: [['Tegangan kerja', '5 V'], ['Pin digital', '0–13, PWM di 3, 5, 6, 9, 10, 11'], ['Pin analog', 'A0–A5, resolusi 10 bit'], ['Arus per pin', 'maks. 40 mA, sebaiknya di bawah 20 mA']],
     tip: 'Hindari pin 0 dan 1 bila memakai Serial, karena keduanya jalur komunikasi ke komputer.' },
+  { id: 'nano', name: 'Arduino Nano', use: 'Versi mungil Arduino Uno, bisa ditancapkan langsung ke breadboard.',
+    facts: [['Tegangan kerja', '5 V'], ['Pin digital', '0–13, PWM di 3, 5, 6, 9, 10, 11'], ['Pin analog', 'A0–A7, A6 dan A7 hanya analog'], ['Chip', 'ATmega328P, sama dengan Uno']],
+    tip: 'Kode untuk Uno umumnya langsung jalan di Nano. Di simulator, kakinya dihubungkan dengan kabel seperti Uno.' },
+  { id: 'esp32', name: 'ESP32 DevKit', use: 'Mikrokontroler 32 bit yang cepat, dengan WiFi dan Bluetooth.',
+    facts: [['Tegangan pin', '3,3 V, tidak tahan 5 V'], ['analogRead', '0–4095 (12 bit)'], ['I2C', 'SDA di GPIO21, SCL di GPIO22'], ['Hanya input', 'GPIO 34, 35, 36, 39'], ['LED di papan', 'GPIO2']],
+    tip: 'WiFi dan Bluetooth belum disimulasikan di ElektroLab.' },
   { id: 'breadboard', name: 'Breadboard', use: 'Papan untuk merangkai tanpa solder.',
     facts: [['Kolom a–e', 'lima lubang tersambung'], ['Kolom f–j', 'lima lubang tersambung, terpisah dari a–e'], ['Jalur + dan −', 'tersambung mendatar']],
     tip: 'Dua kaki komponen di kolom yang sama berarti korslet, arus tidak melewati komponen itu.' },
@@ -38,6 +44,30 @@ const ITEMS: Item[] = [
   { id: 'ldr', name: 'LDR (sensor cahaya)', use: 'Resistor yang peka cahaya.',
     facts: [['Terang', 'hambatan kecil (ratusan Ω)'], ['Gelap', 'hambatan besar (ratusan kΩ)'], ['Rangkaian', 'pembagi tegangan dengan 10 kΩ']],
     tip: 'Nilai batas gelap tiap ruangan berbeda. Lihat angkanya di Serial Monitor dulu.', part: { type: 'ldr', pins: [-1, 1] } },
+  { id: 'rgb', name: 'LED RGB', use: 'Tiga LED (merah, hijau, biru) dalam satu kubah.',
+    facts: [['Kaki', 'R, GND, G, B'], ['Jenis', 'katoda bersama'], ['Resistor', 'satu untuk tiap warna']],
+    tip: 'Atur campuran warna dengan analogWrite() di ketiga pin.', part: { type: 'rgb', pins: [-1.5, -0.5, 0.5, 1.5] } },
+  { id: 'switch', name: 'Sakelar geser', use: 'Memilih sambungan dan tetap di posisinya.',
+    facts: [['Kaki', '1, COM, 2'], ['Geser kiri', 'COM tersambung ke 1'], ['Geser kanan', 'COM tersambung ke 2']],
+    tip: 'Untuk sakelar hidup/mati biasa, pakai COM dan salah satu kaki saja.', part: { type: 'switch', pins: [-1, 0, 1] } },
+  { id: 'capacitor', name: 'Kapasitor', use: 'Menyimpan muatan listrik sebentar.',
+    facts: [['Satuan', 'farad, biasanya µF'], ['Elektrolit', 'punya kutub, setrip menandai kaki −'], ['Waktu RC', 't = R × C'], ['Di simulator', '10, 100, 470, 1000 µF']],
+    tip: 'Memasang kapasitor elektrolit terbalik pada alat asli bisa membuatnya menggembung atau meletus.', part: { type: 'capacitor', pins: [-0.5, 0.5], props: { capacitance: 1000 } } },
+  { id: 'diode', name: 'Dioda', use: 'Melewatkan arus hanya ke satu arah.',
+    facts: [['Anoda (+)', 'sisi tanpa garis'], ['Katoda (−)', 'sisi bergaris'], ['Tegangan maju', '±0,7 V']],
+    tip: 'Dipasang terbalik di kaki motor atau relay, dioda meredam lonjakan tegangan.', part: { type: 'diode', pins: [-3, 3] } },
+  { id: 'transistor', name: 'Transistor NPN', use: 'Sakelar atau penguat: arus kecil mengatur arus besar.',
+    facts: [['Kaki', 'C, B, E (seperti BC547)'], ['Menyala', 'B sekitar 0,65 V di atas E'], ['Penguatan', '±100 kali'], ['Basis', 'selalu pakai resistor, ±1 kΩ']],
+    tip: 'Urutan kaki transistor asli berbeda-beda. Cek datasheet tipe yang kamu pakai.', part: { type: 'transistor', pins: [-1, 0, 1] } },
+  { id: 'battery', name: 'Baterai 9V', use: 'Sumber daya terpisah dari Arduino.',
+    facts: [['Tegangan', '9 V'], ['Kutub', 'kabel merah +, hitam −'], ['Di simulator', 'memberi daya saat Jalankan ditekan']],
+    tip: 'Bila dipakai bersama Arduino, sambungkan GND-nya. Jangan pernah sambungkan 9 V ke pin.', part: { type: 'battery', pins: [-1.5, 1.5] } },
+  { id: 'motor', name: 'Motor DC', use: 'Mengubah listrik menjadi putaran.',
+    facts: [['Arah', 'berbalik bila kabelnya ditukar'], ['Arus', '±100–200 mA'], ['Kendali', 'lewat transistor atau relay']],
+    tip: 'Jangan sambungkan motor langsung ke pin Arduino; arusnya jauh di atas 40 mA.', part: { type: 'motor', pins: [-2, 2] } },
+  { id: 'relay', name: 'Modul relay', use: 'Sakelar yang digerakkan listrik, untuk beban terpisah.',
+    facts: [['Kaki', 'VCC, GND, IN, COM, NO, NC'], ['IN HIGH', 'COM tersambung ke NO'], ['IN LOW', 'COM tersambung ke NC']],
+    tip: 'Sebagian modul asli aktif saat IN LOW. Jangan bereksperimen dengan listrik PLN tanpa pendamping.', part: { type: 'relay', pins: [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5] } },
   { id: 'servo', name: 'Motor servo', use: 'Motor yang bisa diarahkan ke sudut tertentu.',
     facts: [['Sudut', '0–180°'], ['Kaki', 'SIG (jingga), VCC (merah), GND (cokelat)'], ['Kode', 'Servo.h: attach(), write()']],
     tip: 'Servo asli yang besar butuh sumber daya sendiri, jangan hanya dari pin 5V Arduino.', part: { type: 'servo', pins: [-1, 0, 1] } },
@@ -88,7 +118,9 @@ function ColorCode() {
 export function Catalog() {
   const [id, setId] = useState('led');
   const item = ITEMS.find((i) => i.id === id)!;
-  const view = id === 'arduino' ? { pos: [0, 30, 26], min: 12, y: 0 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
+  const boardId: BoardId | null = id === 'arduino' ? 'uno' : id === 'nano' || id === 'esp32' ? id : null;
+  const view = id === 'arduino' ? { pos: [0, 30, 26], min: 12, y: 0 } : id === 'nano' || id === 'esp32' ? { pos: [0, 28, 26], min: 10, y: 0 }
+    : id === 'battery' ? { pos: [10, 13, 20], min: 10, y: 3 } : id === 'relay' || id === 'motor' || id === 'capacitor' || id === 'rgb' ? { pos: [7, 9, 13], min: 6, y: 1.8 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
     : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
     : ['dht', 'pir', 'gas', 'soil'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -102,13 +134,14 @@ export function Catalog() {
           <color attach="background" args={['#285a86']} />
           <hemisphereLight args={['#ffffff', '#33516b', 1.3]} />
           <directionalLight position={[8, 20, 12]} intensity={1.4} />
-          {id === 'arduino' && <group position={[-ARD.x, 0, 0]}><ArduinoModel powered /></group>}
+          {boardId && <group position={[-BOARDS[boardId].body.x, 0, -BOARDS[boardId].body.z]}><ArduinoModel board={boardId} powered /></group>}
           {id === 'breadboard' && <Breadboard />}
           {item.part && (
             <PartView
               part={{ id: 'demo', type: item.part.type, pins: [], props: item.part.props ?? {} }}
               positions={item.part.pins.map((x, i) => [x, id === 'led' && i === 0 ? -2 : -1, 0])}
-              current={id === 'led' ? 0.006 : 0}
+              current={id === 'led' ? 0.006 : 0} channels={id === 'rgb' ? [0.006, 0, 0.006] : undefined}
+              voltage={id === 'motor' ? 5 : 0}
               powered screen={{ lines: ['Halo, ElektroLab', 'Suhu: 28.0 C'], backlight: true }}
             />
           )}

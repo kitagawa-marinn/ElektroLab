@@ -4,8 +4,8 @@ import { Machine } from './arduino/machine';
 import { SketchError } from './arduino/lexer';
 import { LESSONS, type CheckResult } from './lessons/lessons';
 import { type Reading } from './sim/circuit';
-import { describePin } from './sim/board';
-import { COLS } from './sim/board';
+import { boardPins, COLS, describePin } from './sim/board';
+import { BOARDS, type BoardId } from './sim/boards';
 import { exportProject, importProject, MAX_CODE, MAX_PARTS } from './sim/io';
 import { DEFAULT_PROPS, MODULE_PINS, PART_NAME, PIN_COUNT, type LedColor, type Part, type PartProps, type PartType } from './sim/types';
 
@@ -14,7 +14,7 @@ export { PART_NAME };
 export type Tool = 'select' | 'delete' | PartType;
 export const WIRE_COLORS = ['#d6342c', '#1f252b', '#e9a400', '#1f6fd1', '#2b8a3e', '#f4f4f0'];
 
-interface Workspace { parts: Part[]; code: string }
+interface Workspace { parts: Part[]; code: string; board?: BoardId }
 interface Saved { lessonId: string; work: Record<string, Workspace>; done: string[] }
 
 const keyOf = (profile: string) => (profile ? `elektrolab-v1:${profile}` : 'elektrolab-v1');
@@ -25,7 +25,10 @@ function load(profile: string): Saved {
   } catch { /* penyimpanan tidak tersedia */ }
   return { lessonId: 'led', work: {}, done: [] };
 }
-const fresh = (id: string): Workspace => ({ parts: [], code: LESSONS.find((l) => l.id === id)!.starter });
+const fresh = (id: string): Workspace => {
+  const lesson = LESSONS.find((l) => l.id === id)!;
+  return { parts: [], code: lesson.starter, board: lesson.board ?? 'uno' };
+};
 
 export interface Live {
   readings: Map<string, Reading>;
@@ -33,13 +36,14 @@ export interface Live {
   warnings: string[];
   burned: ReadonlySet<string>;
   powered: ReadonlySet<string>;
+  engaged: ReadonlySet<string>;
   angles: ReadonlyMap<string, number>;
   screens: ReadonlyMap<string, { lines: string[]; backlight: boolean }>;
   serial: string;
   led13: number;
   seconds: number;
 }
-const IDLE: Live = { readings: new Map(), volt: () => 0, warnings: [], burned: new Set(), powered: new Set(), angles: new Map(), screens: new Map(), serial: '', led13: 0, seconds: 0 };
+const IDLE: Live = { readings: new Map(), volt: () => 0, warnings: [], burned: new Set(), powered: new Set(), engaged: new Set(), angles: new Map(), screens: new Map(), serial: '', led13: 0, seconds: 0 };
 
 let machine: Machine | null = null;
 
@@ -53,6 +57,7 @@ interface State extends Saved {
   ohms: number;
   ledColor: LedColor;
   wireColor: string;
+  capacitance: number;
   running: boolean;
   live: Live;
   codeError: { line: number; message: string } | null;
@@ -61,7 +66,7 @@ interface State extends Saved {
   viewReset: number;
 
   setTool(t: Tool): void;
-  setOption(o: Partial<Pick<State, 'ohms' | 'ledColor' | 'wireColor'>>): void;
+  setOption(o: Partial<Pick<State, 'ohms' | 'ledColor' | 'wireColor' | 'capacitance'>>): void;
   setHover(id: string | null): void;
   clickHole(id: string): void;
   clickPart(id: string): void;
@@ -70,6 +75,7 @@ interface State extends Saved {
   removePart(id: string): void;
   releaseButtons(): void;
   setCode(code: string): void;
+  setBoard(board: BoardId): void;
   run(): void;
   stop(): void;
   tick(ms: number): void;
@@ -95,13 +101,14 @@ export const useStore = create<State>((set, get) => {
     set({ work: { ...get().work, [id]: { ...work(), ...patch } }, result: null });
     if (patch.parts) machine?.setParts(patch.parts);
   };
+  const board = (): BoardId => work().board ?? 'uno';
   const newId = () => `p${Math.random().toString(36).slice(2, 8)}`;
 
   return {
     ...saved,
     profile: firstProfile,
     tool: 'select', pending: [], hover: null, selected: null,
-    ohms: 220, ledColor: 'merah', wireColor: WIRE_COLORS[0],
+    ohms: 220, ledColor: 'merah', wireColor: WIRE_COLORS[0], capacitance: 1000,
     running: false, live: IDLE, codeError: null, result: null, notice: null, viewReset: 0,
 
     setTool: (tool) => set({ tool, pending: [], selected: null, notice: null }),
@@ -109,7 +116,7 @@ export const useStore = create<State>((set, get) => {
     setHover: (hover) => set({ hover }),
 
     clickHole: (id) => {
-      const { tool, pending, ohms, ledColor, wireColor } = get();
+      const { tool, pending, ohms, ledColor, wireColor, capacitance } = get();
       if (tool === 'select' || tool === 'delete') return set({ selected: null });
       const parts = work().parts;
       if (parts.length >= MAX_PARTS) return set({ notice: `Papan sudah penuh (maksimal ${MAX_PARTS} komponen).` });
@@ -127,11 +134,11 @@ export const useStore = create<State>((set, get) => {
         pins = [...pending, id];
       }
       const taken = pins.find((p) => used.has(p));
-      if (taken) return set({ notice: `${describePin(taken)} sudah terisi. Satu lubang untuk satu kaki.` });
+      if (taken) return set({ notice: `${describePin(taken, board())} sudah terisi. Satu lubang untuk satu kaki.` });
       if (pins.length < need) return set({ pending: pins, notice: null });
       const props: PartProps =
         tool === 'resistor' ? { ohms } : tool === 'led' ? { ledColor } : tool === 'wire' ? { color: wireColor }
-        : { ...DEFAULT_PROPS[tool] };
+        : tool === 'capacitor' ? { capacitance } : { ...DEFAULT_PROPS[tool] };
       save({ parts: [...parts, { id: newId(), type: tool, pins, props }] });
       set({ pending: [], notice: null });
     },
@@ -156,10 +163,22 @@ export const useStore = create<State>((set, get) => {
       for (const p of work().parts) if (p.type === 'button' && p.props.pressed) get().patchPart(p.id, { pressed: false });
     },
     setCode: (code) => { save({ code: code.slice(0, MAX_CODE) }); set({ codeError: null }); },
+    setBoard: (next) => {
+      if (next === board()) return;
+      get().stop();
+      // kabel ke pin yang tidak ada di papan baru dicabut
+      const available = new Set(boardPins(next));
+      const parts = work().parts;
+      const kept = parts.filter((p) => p.pins.every((q) => !q.startsWith('ard:') || available.has(q)));
+      save({ board: next, parts: kept });
+      const removed = parts.length - kept.length;
+      set({ pending: [], selected: null, codeError: null, hover: null,
+        notice: removed ? `${removed} kabel dicabut karena pinnya tidak ada di ${BOARDS[next].name}.` : null });
+    },
 
     run: () => {
       try {
-        machine = new Machine(work().parts, work().code);
+        machine = new Machine(work().parts, work().code, board());
         set({ running: true, codeError: null, live: IDLE, notice: null });
         get().tick(1);
       } catch (err) {
@@ -177,12 +196,12 @@ export const useStore = create<State>((set, get) => {
       if (!machine) return;
       machine.step(ms);
       const sol = machine.solution();
-      const p13 = machine.pins[13];
+      const builtin = machine.pins[machine.board.ledBuiltin];
       set({
         live: {
           readings: sol.parts, volt: sol.volt, warnings: [...sol.warnings, ...machine.hints()], burned: new Set(machine.burned),
-          powered: sol.powered, angles: new Map(machine.angles), screens: machine.screens(),
-          serial: machine.serial, led13: p13.mode === 'OUTPUT' ? p13.pwm ?? p13.value : 0, seconds: machine.time / 1e6,
+          powered: sol.powered, engaged: sol.engaged, angles: new Map(machine.angles), screens: machine.screens(),
+          serial: machine.serial, led13: builtin.mode === 'OUTPUT' ? builtin.pwm ?? builtin.value : 0, seconds: machine.time / 1e6,
         },
         codeError: machine.error ? { line: machine.error.line, message: machine.error.message } : get().codeError,
       });
@@ -195,14 +214,14 @@ export const useStore = create<State>((set, get) => {
     checkAnswer: () => {
       const lesson = LESSONS.find((l) => l.id === get().lessonId)!;
       if (!lesson.check) return;
-      const result = lesson.check(work().parts, work().code);
+      const result = lesson.check(work().parts, work().code, board());
       const done = result.ok && !get().done.includes(lesson.id) ? [...get().done, lesson.id] : get().done;
       set({ result, done });
     },
     loadSolution: () => {
       const lesson = LESSONS.find((l) => l.id === get().lessonId)!;
       get().stop();
-      save(structuredClone(lesson.solution));
+      save({ ...structuredClone(lesson.solution), board: lesson.board ?? 'uno' });
       set({ selected: null, pending: [], codeError: null });
     },
     clearBoard: () => { get().stop(); save({ parts: [] }); set({ selected: null, pending: [] }); },
@@ -227,7 +246,7 @@ export const useStore = create<State>((set, get) => {
         const project = importProject(text);
         const known = LESSONS.some((l) => l.id === project.lessonId);
         get().openLesson(known ? project.lessonId : 'bebas');
-        save({ parts: project.parts, code: project.code });
+        save({ parts: project.parts, code: project.code, board: project.board });
         set({ notice: 'Rangkaian berhasil diimpor.' });
       } catch (err) {
         set({ notice: `Impor gagal: ${(err as Error).message}` });
@@ -251,4 +270,5 @@ useStore.subscribe((s, prev) => {
 const EMPTY: Part[] = [];
 export const useParts = () => useStore((s) => s.work[s.lessonId]?.parts ?? EMPTY);
 export const useCode = () => useStore((s) => s.work[s.lessonId]?.code ?? '');
+export const useBoard = () => useStore((s) => s.work[s.lessonId]?.board ?? 'uno');
 

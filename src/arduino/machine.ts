@@ -1,4 +1,5 @@
 // Papan virtual: menjalankan sketch dan menghitung rangkaian pada waktu simulasi.
+import { BOARDS, type BoardId, type BoardSpec } from '../sim/boards.js';
 import { solve, type Solution } from '../sim/circuit.js';
 import { defaultPins, type Part, type PinState } from '../sim/types.js';
 import { compile, execute, type Host, type Run } from './interpreter.js';
@@ -6,6 +7,7 @@ import { SketchError } from './lexer.js';
 
 const STEP_US = 2; // perkiraan waktu satu perintah
 const MAX_STEPS = 20_000; // per panggilan step(), agar UI tidak macet
+const CAP_STEP_US = 2000; // langkah waktu pengisian kapasitor
 
 let deadline = Infinity;
 /** Batas waktu nyata untuk penilaian di server. job harus sinkron. */
@@ -19,7 +21,11 @@ export function withTimeLimit<T>(ms: number, job: () => T): T {
 }
 
 export class Machine {
-  pins: PinState[] = defaultPins();
+  readonly board: BoardSpec;
+  pins: PinState[];
+  /** tegangan tiap kapasitor */
+  private charge = new Map<string, number>();
+  private chargedAt = 0;
   burned = new Set<string>();
   serial = '';
   time = 0; // mikrodetik
@@ -35,30 +41,54 @@ export class Machine {
   private parts: Part[];
   private cache: Solution | null = null;
 
-  constructor(parts: Part[], code: string) {
+  constructor(parts: Part[], code: string, board: BoardId = 'uno') {
+    this.board = BOARDS[board];
+    this.pins = defaultPins(this.board.pinCount);
     this.parts = parts;
     this.program = execute(compile(code), this.host());
   }
 
   setParts(parts: Part[]) {
     if (parts !== this.parts) {
+      this.integrate(); // muatan dihitung dengan rangkaian lama dulu
       this.parts = parts;
+      this.cache = null;
+    }
+  }
+
+  private solve() {
+    return solve(this.parts, this.pins, this.burned, { board: this.board.id, charge: this.charge, dt: CAP_STEP_US / 1e6 });
+  }
+
+  /** isi/kosongkan kapasitor sampai waktu sekarang */
+  private integrate() {
+    const caps = this.parts.filter((p) => p.type === 'capacitor');
+    if (!caps.length) { this.chargedAt = this.time; return; }
+    while (this.chargedAt < this.time) {
+      if (Date.now() > deadline) throw new SketchError('Program terlalu berat untuk dinilai', 0);
+      const us = Math.min(CAP_STEP_US, this.time - this.chargedAt);
+      const sol = solve(this.parts, this.pins, this.burned, { board: this.board.id, charge: this.charge, dt: us / 1e6 });
+      for (const p of caps) {
+        const i = sol.parts.get(p.id)?.i ?? 0;
+        this.charge.set(p.id, (this.charge.get(p.id) ?? 0) + (i * us) / (p.props.capacitance ?? 1000));
+      }
+      this.chargedAt += us;
       this.cache = null;
     }
   }
 
   solution(): Solution {
     if (!this.cache) {
-      let sol = solve(this.parts, this.pins, this.burned);
+      let sol = this.solve();
       let burnt = false;
       for (const p of this.parts) {
-        if (p.type === 'led' && !this.burned.has(p.id) && (sol.parts.get(p.id)?.peak ?? 0) > 0.04) {
+        if ((p.type === 'led' || p.type === 'rgb') && !this.burned.has(p.id) && (sol.parts.get(p.id)?.peak ?? 0) > 0.04) {
           this.burned.add(p.id);
           burnt = true;
         }
       }
       // peringatan korsleting/arus berlebih dihitung sebelum LED putus
-      if (burnt) sol = { ...solve(this.parts, this.pins, this.burned), warnings: sol.warnings };
+      if (burnt) sol = { ...this.solve(), warnings: sol.warnings };
       this.cache = sol;
     }
     return this.cache;
@@ -78,6 +108,7 @@ export class Machine {
         const r = this.program.next();
         if (r.done) { this.program = null; break; }
         if (r.value > 0) {
+          this.integrate();
           this.solution(); // keadaan sebelum jeda harus dihitung (LED bisa putus)
           this.wake = this.time + r.value;
         } else {
@@ -91,6 +122,7 @@ export class Machine {
     }
     this.time = Math.max(this.time, target);
     this.expireTones();
+    this.integrate();
     this.solution();
     this.moveServos();
   }
@@ -100,7 +132,7 @@ export class Machine {
     for (const p of this.parts) {
       if (p.type !== 'servo' || !sol.powered.has(p.id)) continue;
       const signal = sol.net(p.pins[0]);
-      const servo = this.servos.find((s) => s.pin !== null && sol.net(pinHole(s.pin)) === signal);
+      const servo = this.servos.find((s) => s.pin !== null && sol.net(`ard:${this.board.pinName(s.pin)}`) === signal);
       if (servo) this.angles.set(p.id, servo.angle);
       else if (!this.angles.has(p.id)) this.angles.set(p.id, 90);
     }
@@ -112,7 +144,7 @@ export class Machine {
     const out = new Map<string, { lines: string[]; backlight: boolean }>();
     for (const p of this.parts) {
       if (p.type !== 'lcd' || !sol.powered.has(p.id)) continue;
-      const wired = sol.net(p.pins[2]) === sol.net('ard:A4') && sol.net(p.pins[3]) === sol.net('ard:A5');
+      const wired = sol.net(p.pins[2]) === sol.net(`ard:${this.board.sda}`) && sol.net(p.pins[3]) === sol.net(`ard:${this.board.scl}`);
       const show = wired && this.screen.ready;
       out.set(p.id, { lines: show ? this.screen.lines : ['', ''], backlight: wired && this.screen.backlight });
     }
@@ -123,12 +155,14 @@ export class Machine {
   hints(): string[] {
     if (!this.screen.ready) return [];
     const sol = this.solution();
+    const { sda: SDA, scl: SCL, pinLabel } = this.board;
+    const sdaName = pinLabel(SDA), sclName = pinLabel(SCL);
     return this.parts.filter((p) => p.type === 'lcd').flatMap((p) => {
-      if (!sol.powered.has(p.id)) return ['LCD belum dapat daya: sambungkan VCC ke 5V dan GND ke GND.'];
-      const [sda, scl, a4, a5] = [p.pins[2], p.pins[3], 'ard:A4', 'ard:A5'].map(sol.net);
-      if (sda === a4 && scl === a5) return [];
-      if (sda === a5 && scl === a4) return ['Kabel LCD tertukar: SDA harus ke A4 dan SCL ke A5.'];
-      const missing = [sda !== a4 && 'SDA ke A4', scl !== a5 && 'SCL ke A5'].filter(Boolean).join(' dan ');
+      if (!sol.powered.has(p.id)) return [`LCD belum dapat daya: sambungkan VCC ke ${pinLabel('5V')} dan GND ke GND.`];
+      const [sda, scl, a, b] = [p.pins[2], p.pins[3], `ard:${SDA}`, `ard:${SCL}`].map(sol.net);
+      if (sda === a && scl === b) return [];
+      if (sda === b && scl === a) return [`Kabel LCD tertukar: SDA harus ke ${sdaName} dan SCL ke ${sclName}.`];
+      const missing = [sda !== a && `SDA ke ${sdaName}`, scl !== b && `SCL ke ${sclName}`].filter(Boolean).join(' dan ');
       return [`LCD belum menerima data: sambungkan ${missing}.`];
     });
   }
@@ -163,41 +197,59 @@ export class Machine {
   private update(pin: number, patch: Partial<PinState>) {
     const cur = this.pins[pin];
     if ((Object.keys(patch) as (keyof PinState)[]).every((k) => cur[k] === patch[k])) return;
+    this.integrate();
     this.pins = this.pins.map((p, i) => (i === pin ? { ...p, ...patch } : p));
     this.cache = null;
   }
 
   private host(): Host {
+    const board = this.board;
+    const label = (pin: number) => board.pinLabel(board.pinName(pin));
     const valid = (pin: number) => {
-      if (!Number.isInteger(pin) || pin < 0 || pin > 19) throw new SketchError(`Pin ${pin} tidak ada di Arduino Uno`, 0);
+      if (!board.io.includes(pin)) throw new SketchError(`Pin ${pin} tidak ada di ${board.name}`, 0);
       return pin;
     };
-    const analogPin = (p: number) => valid(p < 6 ? p + 14 : p);
+    const output = (pin: number) => {
+      if (board.inputOnly.includes(valid(pin))) throw new SketchError(`${label(pin)} hanya bisa dipakai sebagai input`, 0);
+      return pin;
+    };
+    // di Uno/Nano analogRead(0) sama dengan analogRead(A0)
+    const analogPin = (p: number) => {
+      const pin = valid(!board.wideInt && p < 8 ? p + 14 : p);
+      if (!board.analog.includes(pin)) throw new SketchError(`${label(pin)} tidak bisa dipakai untuk analogRead`, 0);
+      return pin;
+    };
+    const net = (sol: Solution, pin: number) => sol.net(`ard:${board.pinName(pin)}`);
+    const volt = (pin: number) => this.solution().volt(`ard:${board.pinName(pin)}`);
     return {
-      pinMode: (p, mode) =>
-        this.update(valid(p), { mode: mode === 1 ? 'OUTPUT' : mode === 2 ? 'INPUT_PULLUP' : 'INPUT', pwm: null, tone: null }),
+      constants: board.constants,
+      wideInt: board.wideInt,
+      pinMode: (p, mode) => {
+        const pin = mode === 1 ? output(p) : valid(p);
+        const pullup = mode === 2 && !board.inputOnly.includes(pin);
+        this.update(pin, { mode: mode === 1 ? 'OUTPUT' : pullup ? 'INPUT_PULLUP' : 'INPUT', pwm: null, tone: null });
+      },
       digitalWrite: (p, v) => {
-        const pin = this.pins[valid(p)];
+        const pin = this.pins[output(p)];
         const value = v ? 1 : 0;
         if (pin.mode === 'OUTPUT' && pin.value === 1 && !value) this.triggered.set(p, true);
         if (pin.mode === 'OUTPUT') this.update(p, { value, pwm: null, tone: null });
         else this.update(p, { mode: value ? 'INPUT_PULLUP' : 'INPUT' });
       },
-      digitalRead: (p) => (this.solution().volt(pinHole(valid(p))) > 2.5 ? 1 : 0),
+      digitalRead: (p) => (volt(valid(p)) > board.logic / 2 ? 1 : 0),
       analogRead: (p) => {
-        const v = this.solution().volt(pinHole(analogPin(p)));
-        return Math.max(0, Math.min(1023, Math.round((v / 5) * 1023)));
+        const v = volt(analogPin(p));
+        return Math.max(0, Math.min(board.adcMax, Math.round((v / board.logic) * board.adcMax)));
       },
       analogWrite: (p, v) => {
         const duty = Math.max(0, Math.min(255, Math.trunc(v)));
-        // hanya pin ~3,5,6,9,10,11 yang punya PWM
-        const hasPwm = [3, 5, 6, 9, 10, 11].includes(valid(p));
+        const hasPwm = board.pwm.includes(output(p));
         if (!hasPwm || duty === 0 || duty === 255)
           this.update(p, { mode: 'OUTPUT', pwm: null, tone: null, value: duty >= 128 ? 1 : 0 });
         else this.update(p, { mode: 'OUTPUT', pwm: duty / 255, tone: null });
       },
       tone: (p, freq, duration) => {
-        this.update(valid(p), { mode: 'OUTPUT', pwm: 0.5, tone: freq });
+        this.update(output(p), { mode: 'OUTPUT', pwm: 0.5, tone: freq });
         if (duration) this.toneEnd.set(p, this.time + duration * 1000);
         else this.toneEnd.delete(p);
       },
@@ -206,11 +258,11 @@ export class Machine {
       print: (text) => { this.serial = (this.serial + text).slice(-4000); },
       pulseIn: (p) => {
         const sol = this.solution();
-        const net = sol.net(pinHole(valid(p)));
+        const echo = net(sol, valid(p));
         for (const part of this.parts) {
-          if (part.type !== 'ultrasonic' || !sol.powered.has(part.id) || sol.net(part.pins[2]) !== net) continue;
+          if (part.type !== 'ultrasonic' || !sol.powered.has(part.id) || sol.net(part.pins[2]) !== echo) continue;
           const trig = sol.net(part.pins[1]);
-          const source = [...this.triggered.keys()].find((t) => sol.net(pinHole(t)) === trig);
+          const source = [...this.triggered.keys()].find((t) => net(sol, t) === trig);
           if (source === undefined) continue;
           this.triggered.delete(source);
           const cm = part.props.distance ?? 50;
@@ -220,8 +272,8 @@ export class Machine {
       },
       dht: (p) => {
         const sol = this.solution();
-        const net = sol.net(pinHole(valid(p)));
-        const part = this.parts.find((q) => q.type === 'dht' && sol.powered.has(q.id) && sol.net(q.pins[1]) === net);
+        const data = net(sol, valid(p));
+        const part = this.parts.find((q) => q.type === 'dht' && sol.powered.has(q.id) && sol.net(q.pins[1]) === data);
         return part ? { temperature: part.props.temperature ?? 28, humidity: part.props.humidity ?? 60 } : null;
       },
       servoCreate: () => {
@@ -238,5 +290,3 @@ export class Machine {
     };
   }
 }
-
-const pinHole = (pin: number) => `ard:${pin < 14 ? `D${pin}` : `A${pin - 14}`}`;

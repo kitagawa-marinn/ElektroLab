@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useStore } from '../store';
 import { profileOf, readSession, writeSession, type Session } from './saved';
+import type { BoardId } from '../sim/boards';
 import type { Part } from '../sim/types';
 
 export class RequestError extends Error {
@@ -37,7 +38,7 @@ interface Account {
   signIn(role: Session['role'], profile: Profile): void;
   signOut(notice?: string): void;
   refresh(): Promise<void>;
-  record(lessonId: string, parts: Part[], code: string): Promise<void>;
+  record(lessonId: string, parts: Part[], code: string, board?: BoardId): Promise<void>;
 }
 
 export const useAccount = create<Account>((set, get) => {
@@ -80,11 +81,11 @@ export const useAccount = create<Account>((set, get) => {
         }
       } catch { /* sedang luring: coba lagi nanti */ }
     },
-    record: async (lessonId, parts, code) => {
+    record: async (lessonId, parts, code, board = 'uno') => {
       if (get().session?.role !== 'siswa' || get().recorded.includes(lessonId)) return;
       set({ sending: { ...get().sending, [lessonId]: { state: 'kirim' } } });
       try {
-        const res = await asStudent((token) => request<{ done: string[] }>('submit', { lessonId, parts, code }, token));
+        const res = await asStudent((token) => request<{ done: string[] }>('submit', { lessonId, parts, code, board }, token));
         if (!res) return;
         const { [lessonId]: _sent, ...sending } = get().sending;
         set({ recorded: res.done, sending });

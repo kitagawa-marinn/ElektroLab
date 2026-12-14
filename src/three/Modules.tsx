@@ -1,13 +1,14 @@
 // Model 3D modul: servo, LCD, dan sensor. Badannya berdiri di atas deretan kakinya.
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useLayoutEffect } from 'react';
-import { CanvasTexture, SRGBColorSpace, type Group, type Material, type Mesh } from 'three';
+import { useEffect, useMemo, useRef, useLayoutEffect, type ReactNode } from 'react';
+import { CanvasTexture, DoubleSide, SRGBColorSpace, type Group, type Material, type Mesh } from 'three';
 import { MODULE_PINS, type Part, type PartType } from '../sim/types';
 import { Label } from './labels';
 import { legs, Tube } from './Parts';
 
 type V3 = [number, number, number];
-export const moduleTop = (type: PartType) => ({ lcd: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8 } as Partial<Record<PartType, number>>)[type] ?? 4;
+export const moduleTop = (type: PartType) =>
+  ({ lcd: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6 } as Partial<Record<PartType, number>>)[type] ?? 4;
 
 function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
   return (
@@ -78,27 +79,41 @@ function ServoHead({ angle }: { angle: number }) {
 
 interface ModuleProps {
   part: Part; points: V3[]; mid: V3; powered?: boolean; angle?: number; screen?: { lines: string[]; backlight: boolean };
+  /** arus tiap warna LED RGB */
+  channels?: number[];
+  burned?: boolean;
+  /** relay sedang menarik */
+  engaged?: boolean;
+  onToggle?: (on: boolean) => void;
 }
 
 /** `faded`: tembus pandang saat memasang komponen, agar lubang dan pin di belakangnya terlihat. */
-export function ModuleBody({ faded = false, ...props }: ModuleProps & { faded?: boolean }) {
+export function Fadeable({ faded = false, children }: { faded?: boolean; children: ReactNode }) {
   const group = useRef<Group>(null);
   useLayoutEffect(() => {
     group.current?.traverse((object) => {
       const material = (object as Mesh).material as Material | undefined;
       if (!material) return;
-      const original = (material.userData.original ??= { transparent: material.transparent, depthWrite: material.depthWrite });
-      const transparent = faded || original.transparent;
-      if (material.transparent !== transparent) material.needsUpdate = true;
-      material.transparent = transparent;
-      material.depthWrite = faded ? false : original.depthWrite;
-      material.opacity = faded ? 0.22 : 1;
+      const before = material.userData.before as { transparent: boolean; depthWrite: boolean; opacity: number } | undefined;
+      if (faded) {
+        material.userData.before ??= { transparent: material.transparent, depthWrite: material.depthWrite, opacity: material.opacity };
+        if (!material.transparent) material.needsUpdate = true;
+        Object.assign(material, { transparent: true, depthWrite: false, opacity: 0.22 });
+      } else if (before) {
+        if (material.transparent !== before.transparent) material.needsUpdate = true;
+        Object.assign(material, before);
+        delete material.userData.before;
+      }
     });
   });
-  return <group ref={group}><ModuleShape {...props} /></group>;
+  return <group ref={group}>{children}</group>;
 }
 
-function ModuleShape({ part, points, mid, powered = false, angle = 90, screen }: ModuleProps) {
+export function ModuleBody({ faded, ...props }: ModuleProps & { faded?: boolean }) {
+  return <Fadeable faded={faded}><ModuleShape {...props} /></Fadeable>;
+}
+
+function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, channels, burned, engaged, onToggle }: ModuleProps) {
   const [x, , z] = mid;
   const names = MODULE_PINS[part.type]!;
   const pins = points.map((q, i) => (
@@ -111,6 +126,68 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen }:
   const back = z - 0.4;
 
   if (part.type === 'pot') return null;
+  if (part.type === 'transistor') {
+    return (
+      <>
+        {pins}
+        <mesh position={[x, 2.4, z]} castShadow>
+          <cylinderGeometry args={[1.25, 1.25, 2, 24, 1, false, -Math.PI / 2, Math.PI]} />
+          <meshStandardMaterial color="#22262a" roughness={0.6} side={DoubleSide} />
+        </mesh>
+        <Box at={[x, 2.4, z]} size={[2.5, 2, 0.1]} color="#2c3136" />
+        <Label text="NPN" position={[x, 3.42, z + 0.5]} size={0.7} color="#ffffff" />
+      </>
+    );
+  }
+  if (part.type === 'switch') {
+    const on = !!part.props.on;
+    return (
+      <>
+        {pins}
+        <Box at={[x, 2, z]} size={[3.4, 1.2, 1.6]} color="#c3c8cc" metal={0.7} />
+        <mesh position={[x + (on ? 0.7 : -0.7), 3.1, z]} castShadow
+          onClick={(e) => { if (e.delta <= 6 && onToggle) { e.stopPropagation(); onToggle(!on); } }}>
+          <boxGeometry args={[0.9, 1.4, 0.9]} />
+          <meshStandardMaterial color="#1b1e21" />
+        </mesh>
+      </>
+    );
+  }
+  if (part.type === 'rgb') {
+    const levels = [0, 1, 2].map((k) => (burned ? 0 : Math.min(1, Math.sqrt(Math.max(0, channels?.[k] ?? 0) / 0.012))));
+    const glow = Math.max(...levels);
+    const mix = glow > 0.02 ? `rgb(${levels.map((v) => Math.round((v / glow) * 255)).join(',')})` : '#dfe5ea';
+    return (
+      <>
+        {pins}
+        <Cylinder at={[x, 1.8, z]} r={1.15} h={0.3} color={burned ? '#333333' : '#e8ebee'} />
+        {[0, 1].map((i) => (
+          <mesh key={i} position={[x, i ? 3.15 : 2.55, z]} castShadow>
+            {i ? <sphereGeometry args={[0.95, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2]} /> : <cylinderGeometry args={[0.95, 0.95, 1.2, 28]} />}
+            <meshStandardMaterial color={burned ? '#24201f' : mix} emissive={glow > 0.02 ? mix : '#000000'} emissiveIntensity={glow * 1.8}
+              transparent opacity={0.6 + glow * 0.4} roughness={0.15} toneMapped={false} />
+          </mesh>
+        ))}
+        {glow > 0.02 && <pointLight position={[x, 4.4, z]} color={mix} intensity={glow * 30} distance={12} />}
+      </>
+    );
+  }
+  if (part.type === 'relay') {
+    return (
+      <>
+        {pins}
+        {header}
+        <Box at={[x, 1.75, z - 2.6]} size={[6.6, 0.4, 4.6]} color="#1f5fae" />
+        <Box at={[x - 0.6, 3.4, z - 2.8]} size={[3.8, 2.9, 3.2]} color="#2f7fd0" />
+        <Box at={[x + 2.4, 2.5, z - 2.8]} size={[1.3, 1.1, 3.6]} color="#2b8a3e" />
+        <mesh position={[x + 2.4, 2.1, z - 0.6]}>
+          <boxGeometry args={[0.5, 0.3, 0.3]} />
+          <meshStandardMaterial color={engaged ? '#ff5a4d' : '#5a2a26'} emissive="#ff3b30" emissiveIntensity={engaged ? 2.5 : 0} toneMapped={false} />
+        </mesh>
+        <Label text="RELAY 5V" position={[x - 0.6, 4.87, z - 2.8]} size={0.7} color="#ffffff" />
+      </>
+    );
+  }
   if (part.type === 'servo') {
     const body: V3 = [x, 0, z - 3.6];
     return (

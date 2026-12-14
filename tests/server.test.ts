@@ -23,6 +23,15 @@ async function withClass() {
 }
 
 describe('akun kelas', () => {
+  it('menilai misi ESP32 memakai board yang dikirim', async () => {
+    const { call, join } = await withClass();
+    const token = (await join('Eka')).body.token;
+    const lesson = LESSONS.find((l) => l.id === 'esp32-redup')!;
+    const send = (board?: string) => call('submit', { lessonId: lesson.id, ...lesson.solution, board }, token);
+    expect((await send()).status).toBe(400); // tanpa board dianggap Uno: GPIO34 tidak ada
+    expect((await send('esp32')).body.done).toContain('esp32-redup');
+  });
+
   it('guru membuat kelas, siswa daftar dan masuk tanpa membedakan huruf besar', async () => {
     const { call, teacher, join } = await withClass();
     expect(teacher.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
