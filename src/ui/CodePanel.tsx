@@ -1,8 +1,9 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { BOARDS } from '../sim/boards';
 import { useBoard, useCode, useStore } from '../store';
+import { ScreenView } from './ScreenView';
 
-const TOKEN = /(#[^\n]*|\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|Servo|LiquidCrystal_I2C|DHT|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|pulseIn|isnan|DHT11|DHT22|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A[0-7]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
+const TOKEN = /(#[^\n]*|\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|Servo|LiquidCrystal_I2C|DHT|Adafruit_SSD1306|PROGMEM|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|pulseIn|isnan|DHT11|DHT22|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A[0-7]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
 const KINDS = ['c', 's', 'k', 'f', 'n'];
 
 function highlight(code: string) {
@@ -44,6 +45,11 @@ export function CodePanel() {
         <h2>{board === 'uno' ? 'Kode Arduino' : `Kode ${BOARDS[board].short}`}</h2>
         <span className="muted">{running ? `Berjalan ${live.seconds.toFixed(0)} dtk` : 'Belum berjalan'}</span>
       </header>
+      {running && live.screens.size > 0 && (
+        <div className="screens">
+          {[...live.screens].map(([id, screen]) => <ScreenView key={id} screen={screen} />)}
+        </div>
+      )}
       <div className="editor">
         <div className="scroll">
           <div className="gutter" aria-hidden="true">

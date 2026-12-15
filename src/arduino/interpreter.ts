@@ -1,6 +1,8 @@
 import { SketchError } from './lexer.js';
 import { OBJECT_TYPES, parse, type Expr, type Func, type Program, type Stmt, type Type } from './parser.js';
 
+const MAX_ARRAY = 4096;
+
 export interface Host {
   /** konstanta yang nilainya bergantung papan */
   constants?: Record<string, number>;
@@ -21,20 +23,32 @@ export interface Host {
   servoAttach(servo: number, pin: number | null): void;
   servoWrite(servo: number, angle: number): void;
   servoRead(servo: number): { angle: number; attached: boolean };
-  lcd(method: string, args: number[], text: string): void;
+  lcd(method: string, args: number[], text: string, data?: readonly unknown[]): void;
+  oled(method: string, args: number[], text: string, data?: readonly unknown[]): { value: number; cost: number };
+  textBounds(text: string, x: number, y: number): [number, number, number, number];
 }
 
 /** yang dikeluarkan program saat berjalan: jeda (mikrodetik) atau 0 = satu langkah */
 export type Run<T = void> = Generator<number, T, void>;
 
-type Value = number | string | (number | string)[];
+type Value = number | string | Value[];
 interface Slot { type: Type; value: Value; isConst: boolean }
+
+/** isi array char sampai karakter nol */
+const cstr = (v: readonly Value[]) => {
+  const end = v.indexOf(0);
+  return String.fromCharCode(...v.slice(0, end < 0 ? v.length : end).slice(0, 1000).map((c) => Number(c) & 255));
+};
+const chars = (s: string): number[] => [...s.split('').map((c) => c.charCodeAt(0)), 0];
 
 const CONSTANTS: Record<string, [number, Type]> = {
   HIGH: [1, 'int'], LOW: [0, 'int'], INPUT: [0, 'int'], OUTPUT: [1, 'int'], INPUT_PULLUP: [2, 'int'],
   true: [1, 'bool'], false: [0, 'bool'], LED_BUILTIN: [13, 'int'], PI: [Math.PI, 'float'],
   A0: [14, 'int'], A1: [15, 'int'], A2: [16, 'int'], A3: [17, 'int'], A4: [18, 'int'], A5: [19, 'int'], A6: [20, 'int'], A7: [21, 'int'],
   DEC: [10, 'int'], HEX: [16, 'int'], BIN: [2, 'int'], DHT11: [11, 'int'], DHT22: [22, 'int'],
+  TWO_PI: [Math.PI * 2, 'float'], HALF_PI: [Math.PI / 2, 'float'], Wire: [0, 'int'],
+  WHITE: [1, 'int'], BLACK: [0, 'int'], INVERSE: [2, 'int'], SSD1306_WHITE: [1, 'int'], SSD1306_BLACK: [0, 'int'], SSD1306_INVERSE: [2, 'int'],
+  SSD1306_SWITCHCAPVCC: [2, 'int'], SSD1306_EXTERNALVCC: [1, 'int'],
 };
 
 // nama -> [jumlah argumen min, maks, tipe hasil]
@@ -46,17 +60,48 @@ const BUILTINS: Record<string, [number, number, Type]> = {
   sqrt: [1, 1, 'float'], pow: [2, 2, 'float'], round: [1, 1, 'long'],
   isnan: [1, 1, 'bool'], pulseIn: [2, 3, 'long'], F: [1, 1, 'String'],
   'Serial.begin': [1, 1, 'void'], 'Serial.print': [1, 2, 'void'], 'Serial.println': [0, 2, 'void'],
+  'Wire.begin': [0, 3, 'void'], 'Wire.setClock': [1, 1, 'void'],
+  sin: [1, 1, 'float'], cos: [1, 1, 'float'], tan: [1, 1, 'float'], atan2: [2, 2, 'float'], floor: [1, 1, 'long'], ceil: [1, 1, 'long'],
+  radians: [1, 1, 'float'], degrees: [1, 1, 'float'], sizeof: [1, 1, 'int'], strlen: [1, 1, 'int'],
+  sprintf: [2, 12, 'int'], snprintf: [3, 13, 'int'], dtostrf: [4, 4, 'String'],
+};
+
+// perintah String: [jumlah argumen min, maks, tipe hasil]
+const STRING_METHODS: Record<string, [number, number, Type]> = {
+  length: [0, 0, 'int'], charAt: [1, 1, 'char'], substring: [1, 2, 'String'], indexOf: [1, 2, 'int'], lastIndexOf: [1, 1, 'int'],
+  equals: [1, 1, 'bool'], equalsIgnoreCase: [1, 1, 'bool'], startsWith: [1, 1, 'bool'], endsWith: [1, 1, 'bool'],
+  toInt: [0, 0, 'long'], toFloat: [0, 0, 'float'], c_str: [0, 0, 'String'],
+  // yang berikut mengubah String-nya sendiri
+  concat: [1, 1, 'void'], toUpperCase: [0, 0, 'void'], toLowerCase: [0, 0, 'void'], trim: [0, 0, 'void'], replace: [2, 2, 'void'],
 };
 
 const METHODS: Record<string, Record<string, [number, number, Type]>> = {
   Servo: { attach: [1, 3, 'void'], write: [1, 1, 'void'], read: [0, 0, 'int'], detach: [0, 0, 'void'], attached: [0, 0, 'bool'] },
   LCD: {
     init: [0, 0, 'void'], begin: [0, 2, 'void'], backlight: [0, 0, 'void'], noBacklight: [0, 0, 'void'], clear: [0, 0, 'void'],
-    home: [0, 0, 'void'], setCursor: [2, 2, 'void'], print: [1, 2, 'void'],
+    home: [0, 0, 'void'], setCursor: [2, 2, 'void'], print: [1, 2, 'void'], write: [1, 1, 'void'], createChar: [2, 2, 'void'],
+    scrollDisplayLeft: [0, 0, 'void'], scrollDisplayRight: [0, 0, 'void'], autoscroll: [0, 0, 'void'], noAutoscroll: [0, 0, 'void'],
+    leftToRight: [0, 0, 'void'], rightToLeft: [0, 0, 'void'], display: [0, 0, 'void'], noDisplay: [0, 0, 'void'],
+    cursor: [0, 0, 'void'], noCursor: [0, 0, 'void'], blink: [0, 0, 'void'], noBlink: [0, 0, 'void'],
+  },
+  OLED: {
+    begin: [0, 4, 'bool'], display: [0, 0, 'void'], clearDisplay: [0, 0, 'void'], setTextSize: [1, 2, 'void'], setTextColor: [1, 2, 'void'],
+    setCursor: [2, 2, 'void'], print: [1, 2, 'void'], println: [0, 2, 'void'], write: [1, 1, 'void'], setTextWrap: [1, 1, 'void'],
+    cp437: [0, 1, 'void'], setRotation: [1, 1, 'void'], drawPixel: [3, 3, 'void'], drawLine: [5, 5, 'void'],
+    drawFastHLine: [4, 4, 'void'], drawFastVLine: [4, 4, 'void'], drawRect: [5, 5, 'void'], fillRect: [5, 5, 'void'], fillScreen: [1, 1, 'void'],
+    drawCircle: [4, 4, 'void'], fillCircle: [4, 4, 'void'], drawRoundRect: [6, 6, 'void'], fillRoundRect: [6, 6, 'void'],
+    drawTriangle: [7, 7, 'void'], fillTriangle: [7, 7, 'void'], drawBitmap: [6, 7, 'void'], drawChar: [6, 7, 'void'],
+    startscrollright: [2, 2, 'void'], startscrollleft: [2, 2, 'void'], startscrolldiagright: [2, 2, 'void'], startscrolldiagleft: [2, 2, 'void'],
+    stopscroll: [0, 0, 'void'], invertDisplay: [1, 1, 'void'], dim: [1, 1, 'void'], ssd1306_command: [1, 1, 'void'],
+    getPixel: [2, 2, 'bool'], width: [0, 0, 'int'], height: [0, 0, 'int'], getCursorX: [0, 0, 'int'], getCursorY: [0, 0, 'int'],
+    getTextBounds: [7, 7, 'void'],
   },
   DHT: { begin: [0, 1, 'void'], readTemperature: [0, 1, 'float'], readHumidity: [0, 0, 'float'] },
 };
-const LIBRARY: Record<string, [string[], number]> = { Servo: [['Servo.h', 'ESP32Servo.h'], 0], LCD: [['LiquidCrystal_I2C.h'], 3], DHT: [['DHT.h'], 2] };
+// tipe objek -> [library yang dibutuhkan, jumlah nilai konstruktor min, maks]
+const LIBRARY: Record<string, [string[], number, number]> = {
+  Servo: [['Servo.h', 'ESP32Servo.h'], 0, 0], LCD: [['LiquidCrystal_I2C.h'], 3, 3], DHT: [['DHT.h'], 2, 2], OLED: [['Adafruit_SSD1306.h'], 2, 4],
+};
 
 function wrap(type: Type, v: number): number {
   switch (type) {
@@ -71,7 +116,7 @@ function wrap(type: Type, v: number): number {
   }
 }
 
-const RANK: Record<Type, number> = { Servo: 0, LCD: 0, DHT: 0, void: 0, bool: 1, char: 2, byte: 3, int: 4, uint: 5, long: 6, ulong: 7, float: 8, String: 9 };
+const RANK: Record<Type, number> = { Servo: 0, LCD: 0, DHT: 0, OLED: 0, void: 0, bool: 1, char: 2, byte: 3, int: 4, uint: 5, long: 6, ulong: 7, float: 8, String: 9 };
 const wider = (a: Type, b: Type): Type => {
   const t = RANK[a] >= RANK[b] ? a : b;
   return RANK[t] < RANK.int ? 'int' : t;
@@ -80,7 +125,7 @@ const COMPARE = ['==', '!=', '<', '>', '<=', '>=', '&&', '||'];
 
 /** Pemeriksaan sebelum jalan: nama yang belum dideklarasikan + tipe tiap ekspresi. */
 function check(program: Program) {
-  const scopes: Map<string, { type: Type; array: boolean; isConst: boolean }>[] = [new Map()];
+  const scopes: Map<string, { type: Type; array: boolean; isConst: boolean; grid?: boolean }>[] = [new Map()];
   const lookup = (name: string) => {
     for (let i = scopes.length - 1; i >= 0; i--) {
       const s = scopes[i].get(name);
@@ -107,10 +152,13 @@ function check(program: Program) {
           const s = lookup(e.name);
           if (!s) fail(`Array "${e.name}" belum dideklarasikan`, e.line);
           expr(e.i);
+          if (e.j) expr(e.j);
           if (s!.type === 'String' && !s!.array) return 'char';
           if (!s!.array) fail(`"${e.name}" bukan array`, e.line);
+          if (e.j && !s!.grid) fail(`"${e.name}" bukan array dua dimensi`, e.line);
           return s!.type;
         }
+        case 'ref': return expr(e.e);
         case 'un': { const x = expr(e.e); return e.op === '!' ? 'bool' : wider(x, 'int'); }
         case 'incdec': case 'assign': {
           const target = e.k === 'incdec' ? e.e : e.l;
@@ -127,7 +175,7 @@ function check(program: Program) {
           return wider(l, r);
         }
         case 'cond': { expr(e.c); return wider(expr(e.a), expr(e.b)); }
-        case 'cast': expr(e.e); return e.to;
+        case 'cast': expr(e.e); if (e.extra) expr(e.extra); return e.to;
         case 'list': e.items.forEach(expr); return 'int';
         case 'call': {
           e.args.forEach(expr);
@@ -136,9 +184,15 @@ function check(program: Program) {
             if (user.params.length !== e.args.length) fail(`Fungsi ${e.name} butuh ${user.params.length} argumen`, e.line);
             return user.ret;
           }
-          if (e.name.endsWith('.length') && lookup(e.name.split('.')[0])?.type === 'String') return 'int';
           const [base, method] = e.name.split('.');
-          const object = method ? lookup(base) : undefined;
+          const object = !e.target && method ? lookup(base) : undefined;
+          if (e.target || (object?.type === 'String' && !object.array)) {
+            if (e.target && expr(e.target) !== 'String') fail(`Perintah ${method}() hanya untuk String`, e.line);
+            const m = STRING_METHODS[method];
+            if (!m) fail(`String tidak punya perintah ${method}() di simulator`, e.line);
+            if (e.args.length < m[0] || e.args.length > m[1]) fail(`Jumlah argumen ${method}() tidak sesuai`, e.line);
+            return m[2];
+          }
           if (object && OBJECT_TYPES.includes(object.type)) {
             const m = METHODS[object.type][method];
             if (!m) fail(`"${base}" tidak punya perintah ${method}()`, e.line);
@@ -163,17 +217,19 @@ function check(program: Program) {
       case 'decl':
         for (const v of s.vars) {
           if (OBJECT_TYPES.includes(s.type)) {
-            const [headers, argc] = LIBRARY[s.type];
+            const [headers, min, max] = LIBRARY[s.type];
             if (!headers.some((h) => program.includes.has(h))) fail(`Tambahkan #include <${headers[0]}> di baris paling atas`, v.line);
             if (v.size !== undefined || v.init) fail(`"${v.name}" tidak bisa berupa array atau diberi nilai "="`, v.line);
-            if ((v.args?.length ?? 0) !== argc) fail(`"${v.name}" butuh ${argc} nilai di dalam kurung`, v.line);
+            const argc = v.args?.length ?? 0;
+            if (argc < min || argc > max) fail(`"${v.name}" butuh ${min} nilai di dalam kurung`, v.line);
             v.args?.forEach(expr);
           }
           if (v.size) expr(v.size);
+          if (v.size2) expr(v.size2);
           if (v.init) expr(v.init);
           const scope = scopes[scopes.length - 1];
           if (scope.has(v.name)) fail(`"${v.name}" dideklarasikan dua kali`, v.line);
-          scope.set(v.name, { type: s.type, array: v.size !== undefined, isConst: s.isConst });
+          scope.set(v.name, { type: s.type, array: v.size !== undefined || s.pointer, isConst: s.isConst, grid: v.size2 !== undefined || s.pointer });
         }
         break;
       case 'expr': expr(s.e); break;
@@ -194,7 +250,7 @@ function check(program: Program) {
   program.globals.forEach(stmt);
   for (const f of program.funcs.values()) {
     scoped(() => {
-      for (const p of f.params) scopes[scopes.length - 1].set(p.name, { type: p.type, array: false, isConst: false });
+      for (const p of f.params) scopes[scopes.length - 1].set(p.name, { type: p.type, array: p.array, isConst: false, grid: p.array });
       f.body.forEach(stmt);
     });
   }
@@ -229,9 +285,10 @@ export function* execute(program: Program, host: Host): Run {
   };
 
   const format = (v: Value, type: Type, extra?: number): string => {
+    if (Array.isArray(v)) return type === 'char' ? cstr(v) : '';
     if (type === 'String') return String(v);
     if (type === 'char') return String.fromCharCode(Number(v));
-    if (type === 'float') return Number(v).toFixed(extra ?? 2);
+    if (type === 'float') return Number(v).toFixed(Math.max(0, Math.min(10, extra ?? 2)));
     return Number(v).toString(extra ?? 10).toUpperCase();
   };
 
@@ -242,12 +299,15 @@ export function* execute(program: Program, host: Host): Run {
       case 'id': return find(env, e.name)?.value ?? host.constants?.[e.name] ?? CONSTANTS[e.name]?.[0] ?? 1;
       case 'index': {
         const slot = find(env, e.name)!;
-        const i = Number(yield* evaluate(e.i, env));
+        const i = Math.trunc(Number(yield* evaluate(e.i, env)));
         if (typeof slot.value === 'string') return slot.value.charCodeAt(i) || 0;
-        const arr = slot.value as (number | string)[];
-        if (i < 0 || i >= arr.length) throw new SketchError(`Indeks ${i} di luar batas array "${e.name}" (ukuran ${arr.length})`, e.line);
-        return arr[i];
+        const item = element(slot.value, i, e.name, e.line);
+        if (!e.j) return item;
+        const j = Math.trunc(Number(yield* evaluate(e.j, env)));
+        if (typeof item === 'string') return item.charCodeAt(j) || 0;
+        return element(item, j, e.name, e.line);
       }
+      case 'ref': return yield* evaluate(e.e, env);
       case 'un': {
         const v = Number(yield* evaluate(e.e, env));
         return e.op === '!' ? (v ? 0 : 1) : e.op === '-' ? -v : e.op === '~' ? ~v : v;
@@ -274,11 +334,12 @@ export function* execute(program: Program, host: Host): Run {
       case 'cond': return yield* evaluate((yield* evaluate(e.c, env)) ? e.a : e.b, env);
       case 'cast': {
         const v = yield* evaluate(e.e, env);
-        return e.to === 'String' ? format(v, e.e.type!) : wrap(sized(e.to), Number(v));
+        const extra = e.extra ? Number(yield* evaluate(e.extra, env)) : undefined;
+        return e.to === 'String' ? format(v, e.e.type!, extra) : wrap(sized(e.to), Number(v));
       }
       case 'list': {
-        const out: (number | string)[] = [];
-        for (const item of e.items) out.push((yield* evaluate(item, env)) as number);
+        const out: Value[] = [];
+        for (const item of e.items) out.push(yield* evaluate(item, env));
         return out;
       }
       case 'call': return yield* call(e, env);
@@ -323,28 +384,103 @@ export function* execute(program: Program, host: Host): Run {
     throw new SketchError(`Operator "${op}" belum didukung`, line);
   }
 
+  function element(array: Value, i: number, name: string, line: number): Value {
+    if (!Array.isArray(array) || !(i >= 0 && i < array.length))
+      throw new SketchError(`Indeks ${i} di luar batas array "${name}"${Array.isArray(array) ? ` (ukuran ${array.length})` : ''}`, line);
+    return array[i];
+  }
+
   function* lvalue(e: Expr, env: Env): Run<{ get: () => Value; set: (v: Value) => Value }> {
     const slot = find(env, (e as { name: string }).name)!;
     if (e.k === 'index') {
-      const arr = slot.value as (number | string)[];
-      const i = Number(yield* evaluate(e.i, env));
-      if (!Array.isArray(arr) || i < 0 || i >= arr.length) throw new SketchError(`Indeks ${i} di luar batas array "${e.name}"`, e.line);
-      return { get: () => arr[i], set: (v) => (arr[i] = convert(slot.type, v)) };
+      let arr = slot.value;
+      let i = Math.trunc(Number(yield* evaluate(e.i, env)));
+      let item = element(arr, i, e.name, e.line);
+      if (e.j) {
+        arr = item;
+        i = Math.trunc(Number(yield* evaluate(e.j, env)));
+        item = element(arr, i, e.name, e.line);
+      }
+      const list = arr as Value[];
+      return { get: () => list[i], set: (v) => (list[i] = convert(slot.type, v)) };
     }
     return { get: () => slot.value, set: (v) => (slot.value = convert(slot.type, v)) };
   }
 
-  const convert = (type: Type, v: Value): number | string => (type === 'String' ? String(v) : wrap(sized(type), Number(v)));
+  // array diteruskan apa adanya (seperti penunjuk di C)
+  const convert = (type: Type, v: Value): Value => (Array.isArray(v) ? v : type === 'String' ? String(v) : wrap(sized(type), Number(v)));
+
+  function* stringMethod(e: Extract<Expr, { k: 'call' }>, args: Value[], env: Env): Run<Value> {
+    const [base, method] = e.name.split('.');
+    const target: Expr | undefined = e.target ?? { k: 'id', name: base, line: e.line };
+    const s = format(yield* evaluate(target, env), 'String');
+    const text = args.length ? format(args[0], e.args[0].type!) : '';
+    const n = args.map(Number);
+    let out: string;
+    switch (method) {
+      case 'length': return s.length;
+      case 'charAt': return s.charCodeAt(n[0]) || 0;
+      case 'substring': {
+        const to = args.length > 1 ? n[1] : s.length;
+        return s.substring(Math.min(n[0], to), Math.max(n[0], to));
+      }
+      case 'indexOf': return s.indexOf(text, n[1] || 0);
+      case 'lastIndexOf': return s.lastIndexOf(text);
+      case 'equals': return s === text ? 1 : 0;
+      case 'equalsIgnoreCase': return s.toLowerCase() === text.toLowerCase() ? 1 : 0;
+      case 'startsWith': return s.startsWith(text) ? 1 : 0;
+      case 'endsWith': return s.endsWith(text) ? 1 : 0;
+      case 'toInt': return Number.parseInt(s, 10) || 0;
+      case 'toFloat': return Number.parseFloat(s) || 0;
+      case 'c_str': return s;
+      case 'concat': out = s + text; break;
+      case 'toUpperCase': out = s.toUpperCase(); break;
+      case 'toLowerCase': out = s.toLowerCase(); break;
+      case 'trim': out = s.trim(); break;
+      default: out = text ? s.split(text).join(format(args[1], e.args[1].type!)) : s;
+    }
+    if (out.length > 5000) throw new SketchError('String terlalu panjang', e.line);
+    if (target.k === 'id' || target.k === 'index') (yield* lvalue(target, env)).set(out);
+    return 0;
+  }
+
+  /** sprintf sederhana: %d %i %u %ld %lu %s %c %x %X %%, dengan lebar dan angka 0 */
+  function printf(pattern: string, args: Value[], types: Type[]): string {
+    let k = 0;
+    return pattern.replace(/%(-?)(0?)(\d{0,2})l?([diuscxXf%])/g, (_, left: string, zero: string, width: string, kind: string) => {
+      if (kind === '%') return '%';
+      const v = args[k] ?? 0, type = types[k] ?? 'int';
+      k++;
+      let out: string;
+      if (kind === 's') out = format(v, type);
+      else if (kind === 'c') out = String.fromCharCode(Number(v) & 255);
+      else if (kind === 'f') out = '?'; // AVR asli juga tidak mendukung %f
+      else if (kind === 'x' || kind === 'X') out = (Number(v) >>> 0).toString(16);
+      else out = String(Math.trunc(Number(v)));
+      if (kind === 'X') out = out.toUpperCase();
+      const size = Number(width);
+      return left ? out.padEnd(size) : out.padStart(size, zero ? '0' : ' ');
+    }).slice(0, 500);
+  }
+
+  /** salin teks ke array char (dipotong bila tidak muat) */
+  function store(buffer: Value, text: string, line: number, limit = Infinity) {
+    if (!Array.isArray(buffer)) throw new SketchError('Butuh array char sebagai penampung, misalnya char teks[20];', line);
+    const size = Math.min(buffer.length, limit);
+    if (!(size > 0)) return;
+    const codes = chars(text.slice(0, size - 1));
+    codes.forEach((c, i) => (buffer[i] = c));
+  }
 
   function* call(e: Extract<Expr, { k: 'call' }>, env: Env): Run<Value> {
     const args: Value[] = [];
     for (const a of e.args) args.push(yield* evaluate(a, env));
     const user = program.funcs.get(e.name);
     if (user) return yield* invoke(user, args);
-    if (e.name.endsWith('.length')) return String(find(env, e.name.split('.')[0])!.value).length;
     const n = args.map(Number);
     const [base, method] = e.name.split('.');
-    const object = method ? find(env, base) : undefined;
+    const object = !e.target && method ? find(env, base) : undefined;
+    if (e.target || object?.type === 'String') return yield* stringMethod(e, args, env);
     if (object && OBJECT_TYPES.includes(object.type)) {
       const h = Number(object.value);
       if (object.type === 'Servo') {
@@ -363,10 +499,31 @@ export function* execute(program: Program, host: Host): Run {
         if (method === 'readHumidity') return reading.humidity;
         return n[0] ? reading.temperature * 1.8 + 32 : reading.temperature;
       }
-      const text = method === 'print' ? format(args[0], e.args[0].type!, args.length > 1 ? n[1] : undefined) : '';
-      host.lcd(method, n, text);
-      yield 40;
-      return 0;
+      if (method === 'getTextBounds') {
+        const box = host.textBounds(format(args[0], e.args[0].type!), n[1], n[2]);
+        for (let k = 0; k < 4; k++) {
+          const out = e.args[3 + k];
+          if (out.k !== 'ref' || (out.e.k !== 'id' && out.e.k !== 'index'))
+            throw new SketchError('getTextBounds butuh &x1, &y1, &w, &h', e.line);
+          (yield* lvalue(out.e, env)).set(box[k]);
+        }
+        return 0;
+      }
+      let text = '';
+      if (method === 'print' || method === 'println') {
+        text = args.length ? format(args[0], e.args[0].type!, args.length > 1 ? n[1] : undefined) : '';
+      } else if (method === 'write') {
+        text = e.args[0].type === 'String' || Array.isArray(args[0]) ? format(args[0], e.args[0].type!) : String.fromCharCode(n[0] & 255);
+      }
+      const data = args.find((a) => Array.isArray(a)) as Value[] | undefined;
+      if (object.type === 'LCD') {
+        host.lcd(method, n, text, data);
+        yield 40;
+        return 0;
+      }
+      const done = host.oled(method, n, text, data);
+      yield done.cost;
+      return done.value;
     }
     switch (e.name) {
       case 'pinMode': host.pinMode(n[0], n[1]); return 0;
@@ -397,6 +554,33 @@ export function* execute(program: Program, host: Host): Run {
       case 'randomSeed': seed = (Math.abs(n[0]) % 2147483646) + 1; return 0;
       case 'isnan': return Number.isNaN(n[0]) ? 1 : 0;
       case 'F': return args[0];
+      case 'Wire.begin': case 'Wire.setClock': return 0;
+      case 'sin': return Math.sin(n[0]);
+      case 'cos': return Math.cos(n[0]);
+      case 'tan': return Math.tan(n[0]);
+      case 'atan2': return Math.atan2(n[0], n[1]);
+      case 'floor': return Math.floor(n[0]);
+      case 'ceil': return Math.ceil(n[0]);
+      case 'radians': return (n[0] * Math.PI) / 180;
+      case 'degrees': return (n[0] * 180) / Math.PI;
+      case 'sizeof': {
+        const bytes = { int: host.wideInt ? 4 : 2, uint: host.wideInt ? 4 : 2, long: 4, ulong: 4, float: 4 }[e.args[0].type as string] ?? 1;
+        const v = args[0];
+        if (typeof v === 'string') return v.length + 1;
+        return Array.isArray(v) ? v.flat().length * bytes : bytes;
+      }
+      case 'strlen': return format(args[0], e.args[0].type!).length;
+      case 'sprintf': case 'snprintf': {
+        const skip = e.name === 'sprintf' ? 1 : 2;
+        const out = printf(format(args[skip], e.args[skip].type!), args.slice(skip + 1), e.args.slice(skip + 1).map((a) => a.type!));
+        store(args[0], out, e.line, e.name === 'snprintf' ? n[1] : undefined);
+        return out.length;
+      }
+      case 'dtostrf': {
+        const out = n[0].toFixed(Math.max(0, Math.min(10, n[2]))).padStart(Math.max(0, Math.min(40, n[1])));
+        store(args[3], out, e.line);
+        return out;
+      }
       case 'pulseIn': {
         const length = host.pulseIn(n[0]);
         yield Math.max(1, length || Math.min(n[2] || 30_000, 30_000));
@@ -417,7 +601,7 @@ export function* execute(program: Program, host: Host): Run {
   function* invoke(f: Func, args: Value[]): Run<Value> {
     if (++depth > 100) throw new SketchError(`Fungsi ${f.name} memanggil dirinya terus-menerus`, f.line);
     const env: Env = { vars: new Map(), up: globals };
-    f.params.forEach((p, i) => env.vars.set(p.name, { type: p.type, value: convert(p.type, args[i]), isConst: false }));
+    f.params.forEach((p, i) => env.vars.set(p.name, { type: p.type, value: p.array ? args[i] : convert(p.type, args[i]), isConst: false }));
     const sig = yield* runList(f.body, env);
     depth--;
     return sig?.s === 'return' && f.ret !== 'void' ? convert(f.ret, sig.v) : 0;
@@ -430,15 +614,23 @@ export function* execute(program: Program, host: Host): Run {
         const args: number[] = [];
         for (const a of d.args ?? []) args.push(Number(yield* evaluate(a, env)));
         const handle = s.type === 'Servo' ? host.servoCreate() : s.type === 'DHT' ? args[0] : 0;
+        if (s.type === 'OLED' && (args[0] !== 128 || args[1] !== 64))
+          throw new SketchError('Simulator hanya punya OLED 128x64: tulis display(128, 64, &Wire, -1)', d.line);
         env.vars.set(d.name, { type: s.type, value: handle, isConst: true });
         continue;
       }
       let value: Value = s.type === 'String' ? '' : 0;
       if (d.size !== undefined) {
-        const items = d.init ? ((yield* evaluate(d.init, env)) as (number | string)[]) : [];
+        const init = d.init ? yield* evaluate(d.init, env) : [];
+        // char teks[] = "Halo";
+        const items = typeof init === 'string' && s.type === 'char' ? chars(init) : Array.isArray(init) ? init : [];
         const size = d.size ? Number(yield* evaluate(d.size, env)) : items.length;
-        if (size < 0 || size > 1000) throw new SketchError('Ukuran array maksimal 1000', d.line);
-        value = Array.from({ length: size }, (_, i) => convert(s.type, items[i] ?? 0));
+        const list = (v: Value | undefined): Value[] => (typeof v === 'string' ? chars(v) : Array.isArray(v) ? v : []);
+        const width = d.size2 === undefined ? 1 : d.size2 ? Number(yield* evaluate(d.size2, env)) : Math.max(0, ...items.map((v) => list(v).length));
+        if (!(size >= 0 && width >= 0 && size * width <= MAX_ARRAY)) throw new SketchError(`Ukuran array maksimal ${MAX_ARRAY}`, d.line);
+        value = Array.from({ length: size }, (_, i) => d.size2 === undefined
+          ? convert(s.type, items[i] ?? 0)
+          : Array.from({ length: width }, (_, j) => convert(s.type === 'String' ? 'char' : s.type, list(items[i])[j] ?? 0)));
       } else if (d.init) {
         const v = yield* evaluate(d.init, env);
         value = s.type === 'String' ? format(v, d.init.type!) : convert(s.type, v);

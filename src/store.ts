@@ -1,3 +1,4 @@
+import type { Screen } from './arduino/display';
 import { create } from 'zustand';
 import { profileOf, readSession } from './account/saved';
 import { Machine } from './arduino/machine';
@@ -38,7 +39,7 @@ export interface Live {
   powered: ReadonlySet<string>;
   engaged: ReadonlySet<string>;
   angles: ReadonlyMap<string, number>;
-  screens: ReadonlyMap<string, { lines: string[]; backlight: boolean }>;
+  screens: ReadonlyMap<string, Screen>;
   serial: string;
   led13: number;
   seconds: number;

@@ -1,14 +1,16 @@
 // Model 3D modul: servo, LCD, dan sensor. Badannya berdiri di atas deretan kakinya.
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useLayoutEffect, type ReactNode } from 'react';
-import { CanvasTexture, DoubleSide, SRGBColorSpace, type Group, type Material, type Mesh } from 'three';
+import { CanvasTexture, DoubleSide, NearestFilter, SRGBColorSpace, type Group, type Material, type Mesh } from 'three';
+import type { Screen } from '../arduino/display';
 import { MODULE_PINS, type Part, type PartType } from '../sim/types';
+import { drawScreen, screenSize, textKey } from '../ui/drawScreen';
 import { Label } from './labels';
 import { legs, Tube } from './Parts';
 
 type V3 = [number, number, number];
 export const moduleTop = (type: PartType) =>
-  ({ lcd: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6 } as Partial<Record<PartType, number>>)[type] ?? 4;
+  ({ lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6 } as Partial<Record<PartType, number>>)[type] ?? 4;
 
 function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
   return (
@@ -28,35 +30,31 @@ function Cylinder({ at, r, h, color, front = false, metal = 0 }: { at: V3; r: nu
   );
 }
 
-function LcdScreen({ lines, backlight, powered }: { lines: string[]; backlight: boolean; powered: boolean }) {
+function Display({ kind, screen, powered, size }: { kind: 'lcd' | 'oled'; screen?: Screen; powered: boolean; size: [number, number] }) {
   const { canvas, texture } = useMemo(() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 144;
+    const c = Object.assign(document.createElement('canvas'), screenSize(kind));
     const t = new CanvasTexture(c);
     t.colorSpace = SRGBColorSpace;
     t.anisotropy = 8;
+    if (kind === 'oled') t.magFilter = NearestFilter;
     return { canvas: c, texture: t };
-  }, []);
+  }, [kind]);
   useEffect(() => () => texture.dispose(), [texture]);
-  const key = `${lines.join('\n')}|${backlight}|${powered}`;
+  const key = textKey(screen);
   useEffect(() => {
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = backlight ? '#2451d6' : powered ? '#1b2c63' : '#17203a';
-    ctx.fillRect(0, 0, 512, 144);
-    ctx.font = '52px "JetBrains Mono", monospace';
-    ctx.fillStyle = backlight ? '#eef4ff' : '#5b6fa8';
-    ctx.textBaseline = 'middle';
-    lines.forEach((line, row) => [...line].forEach((ch, col) => ctx.fillText(ch, 8 + col * 31, 40 + row * 66)));
+    drawScreen(canvas, kind, screen, powered);
     texture.needsUpdate = true;
-  }, [key, canvas, texture]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, screen?.pixels, powered, canvas, texture]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <mesh position={[0, 0, 0.36]} raycast={() => null}>
-      <planeGeometry args={[12.8, 3.6]} />
+      <planeGeometry args={size} />
       <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
   );
 }
+
+/** layar dimiringkan ke belakang supaya menghadap kamera dan mudah dibaca */
+const TILT: V3 = [-0.55, 0, 0];
 
 function ServoHead({ angle }: { angle: number }) {
   const arm = useRef<Group>(null);
@@ -78,7 +76,7 @@ function ServoHead({ angle }: { angle: number }) {
 }
 
 interface ModuleProps {
-  part: Part; points: V3[]; mid: V3; powered?: boolean; angle?: number; screen?: { lines: string[]; backlight: boolean };
+  part: Part; points: V3[]; mid: V3; powered?: boolean; angle?: number; screen?: Screen;
   /** arus tiap warna LED RGB */
   channels?: number[];
   burned?: boolean;
@@ -210,10 +208,27 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
       <>
         {pins}
         {header}
-        <group position={[x, 4.6, back]}>
-          <Box at={[0, 0, 0]} size={[15, 6, 0.5]} color="#1d6b3c" />
-          <Box at={[0, 0, 0.3]} size={[13.6, 4.4, 0.1]} color="#20242a" />
-          <LcdScreen lines={screen?.lines ?? ['', '']} backlight={!!screen?.backlight} powered={powered} />
+        <group position={[x, 1.6, back]} rotation={TILT}>
+          <group position={[0, 3, 0]}>
+            <Box at={[0, 0, 0]} size={[15, 6, 0.5]} color="#1d6b3c" />
+            <Box at={[0, 0, 0.3]} size={[13.6, 4.4, 0.1]} color="#20242a" />
+            <Display kind="lcd" screen={screen} powered={powered} size={[12.8, 3.6]} />
+          </group>
+        </group>
+      </>
+    );
+  }
+  if (part.type === 'oled') {
+    return (
+      <>
+        {pins}
+        {header}
+        <group position={[x, 1.6, back]} rotation={TILT}>
+          <group position={[0, 3.6, 0]}>
+            <Box at={[0, 0, 0]} size={[11, 7.2, 0.5]} color="#1f4e8c" />
+            <Box at={[0, 0, 0.3]} size={[10.6, 5.6, 0.1]} color="#0b0e12" />
+            <Display kind="oled" screen={screen} powered={powered} size={[10, 5]} />
+          </group>
         </group>
       </>
     );

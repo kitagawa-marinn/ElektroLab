@@ -1,3 +1,4 @@
+import { Oled } from '../arduino/display';
 import { OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { useState } from 'react';
@@ -74,6 +75,9 @@ const ITEMS: Item[] = [
   { id: 'lcd', name: 'LCD 16x2 I2C', use: 'Layar dua baris, masing-masing 16 karakter.',
     facts: [['Kaki', 'GND, VCC, SDA, SCL'], ['Arduino Uno', 'SDA di A4, SCL di A5'], ['Kode', 'LiquidCrystal_I2C.h']],
     tip: 'Jangan lupa lcd.init() dan lcd.backlight(). Pada alat asli, alamatnya bisa 0x27 atau 0x3F.', part: { type: 'lcd', pins: [-1.5, -0.5, 0.5, 1.5] } },
+  { id: 'oled', name: 'OLED 128x64 I2C', use: 'Layar grafis kecil untuk teks, gambar, dan animasi.',
+    facts: [['Kaki', 'GND, VCC, SCL, SDA'], ['Arduino Uno', 'SDA di A4, SCL di A5'], ['Kode', 'Adafruit_SSD1306.h']],
+    tip: 'Gambar baru tampil setelah display.display(). Setel warna teks dengan setTextColor(SSD1306_WHITE).', part: { type: 'oled', pins: [-1.5, -0.5, 0.5, 1.5] } },
   { id: 'ultrasonic', name: 'Ultrasonik HC-SR04', use: 'Mengukur jarak dengan pantulan bunyi.',
     facts: [['Jangkauan', '2–400 cm'], ['Kaki', 'VCC, TRIG, ECHO, GND'], ['Rumus', 'jarak (cm) = lama pulsa µs / 58']],
     tip: 'Kirim pulsa 10 µs ke TRIG sebelum membaca ECHO dengan pulseIn().', part: { type: 'ultrasonic', pins: [-1.5, -0.5, 0.5, 1.5] } },
@@ -90,6 +94,23 @@ const ITEMS: Item[] = [
     facts: [['Kaki', 'VCC, GND, AO'], ['Tanah kering', 'nilai analog tinggi'], ['Tanah basah', 'nilai analog rendah']],
     tip: 'Elektrodanya cepat berkarat bila terus diberi daya. Nyalakan hanya saat membaca.', part: { type: 'soil', pins: [-1, 0, 1] } },
 ];
+
+const OLED_DEMO = (() => {
+  const oled = new Oled();
+  const run = (method: string, args: number[] = [], text = '') => oled.command(method, args, text, undefined, 0);
+  run('begin');
+  run('setTextColor', [1]);
+  run('setTextSize', [2]);
+  run('setCursor', [16, 6]);
+  run('print', [], 'Halo!');
+  run('setTextSize', [1]);
+  run('setCursor', [16, 28]);
+  run('print', [], 'ElektroLab');
+  run('drawRoundRect', [4, 0, 120, 42, 6, 1]);
+  for (let i = 0; i < 5; i++) run('fillCircle', [24 + i * 20, 54, 2 + i, 1]);
+  run('display');
+  return oled.view(0);
+})();
 
 function ColorCode() {
   const [a, setA] = useState(2);
@@ -121,7 +142,7 @@ export function Catalog() {
   const boardId: BoardId | null = id === 'arduino' ? 'uno' : id === 'nano' || id === 'esp32' ? id : null;
   const view = id === 'arduino' ? { pos: [0, 30, 26], min: 12, y: 0 } : id === 'nano' || id === 'esp32' ? { pos: [0, 28, 26], min: 10, y: 0 }
     : id === 'battery' ? { pos: [10, 13, 20], min: 10, y: 3 } : id === 'relay' || id === 'motor' || id === 'capacitor' || id === 'rgb' ? { pos: [7, 9, 13], min: 6, y: 1.8 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
-    : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
+    : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'oled' ? { pos: [6, 11, 21], min: 8, y: 3.5 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
     : ['dht', 'pir', 'gas', 'soil'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
@@ -142,7 +163,7 @@ export function Catalog() {
               positions={item.part.pins.map((x, i) => [x, id === 'led' && i === 0 ? -2 : -1, 0])}
               current={id === 'led' ? 0.006 : 0} channels={id === 'rgb' ? [0.006, 0, 0.006] : undefined}
               voltage={id === 'motor' ? 5 : 0}
-              powered screen={{ lines: ['Halo, ElektroLab', 'Suhu: 28.0 C'], backlight: true }}
+              powered screen={id === 'oled' ? OLED_DEMO : { lines: ['Halo, ElektroLab', 'Suhu: 28.0 C'], backlight: true }}
             />
           )}
           <OrbitControls autoRotate={!calm} autoRotateSpeed={1.2} target={[0, view.y, 0]} minDistance={view.min} maxDistance={80} />

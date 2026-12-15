@@ -1,7 +1,7 @@
 import { lex, SketchError, type Token } from './lexer.js';
 
-export type Type = 'void' | 'int' | 'uint' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT';
-export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT'];
+export type Type = 'void' | 'int' | 'uint' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT' | 'OLED';
+export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT', 'OLED'];
 
 export type Expr = { line: number; type?: Type } & (
   | { k: 'num'; v: number }
@@ -12,16 +12,17 @@ export type Expr = { line: number; type?: Type } & (
   | { k: 'bin'; op: string; l: Expr; r: Expr }
   | { k: 'assign'; op: string; l: Expr; r: Expr }
   | { k: 'cond'; c: Expr; a: Expr; b: Expr }
-  | { k: 'call'; name: string; args: Expr[] }
-  | { k: 'index'; name: string; i: Expr }
-  | { k: 'cast'; to: Type; e: Expr }
+  | { k: 'call'; name: string; args: Expr[]; target?: Expr }
+  | { k: 'index'; name: string; i: Expr; j?: Expr }
+  | { k: 'cast'; to: Type; e: Expr; extra?: Expr }
+  | { k: 'ref'; e: Expr }
   | { k: 'list'; items: Expr[] }
 );
 
-export interface Declarator { name: string; size?: Expr | null; init?: Expr; args?: Expr[]; line: number }
+export interface Declarator { name: string; size?: Expr | null; size2?: Expr | null; init?: Expr; args?: Expr[]; line: number }
 
 export type Stmt = { line: number } & (
-  | { k: 'decl'; type: Type; isConst: boolean; isStatic: boolean; vars: Declarator[] }
+  | { k: 'decl'; type: Type; isConst: boolean; isStatic: boolean; pointer: boolean; vars: Declarator[] }
   | { k: 'expr'; e: Expr }
   | { k: 'block'; body: Stmt[] }
   | { k: 'if'; c: Expr; a: Stmt; b?: Stmt }
@@ -35,13 +36,13 @@ export type Stmt = { line: number } & (
   | { k: 'empty' }
 );
 
-export interface Func { name: string; ret: Type; params: { type: Type; name: string }[]; body: Stmt[]; line: number }
+export interface Func { name: string; ret: Type; params: { type: Type; name: string; array: boolean }[]; body: Stmt[]; line: number }
 export interface Program { globals: Stmt[]; funcs: Map<string, Func>; includes: Set<string> }
 
 const TYPE_WORDS: Record<string, Type> = {
   void: 'void', int: 'int', long: 'long', float: 'float', double: 'float', bool: 'bool', boolean: 'bool', byte: 'byte',
   char: 'char', String: 'String', short: 'int', word: 'uint', size_t: 'uint',
-  Servo: 'Servo', LiquidCrystal_I2C: 'LCD', DHT: 'DHT',
+  Servo: 'Servo', LiquidCrystal_I2C: 'LCD', DHT: 'DHT', Adafruit_SSD1306: 'OLED',
   uint8_t: 'byte', int8_t: 'int', int16_t: 'int', uint16_t: 'uint', int32_t: 'long', uint32_t: 'ulong',
 };
 const QUALIFIERS = ['const', 'static', 'volatile', 'unsigned', 'signed'];
@@ -72,18 +73,21 @@ export function parse(source: string): Program {
   const startsType = (n = 0) => peek(n).t === 'id' && (peek(n).v in TYPE_WORDS || QUALIFIERS.includes(peek(n).v));
 
   function typeSpec() {
-    let isConst = false, isStatic = false, unsigned = false;
+    let isConst = false, isStatic = false, unsigned = false, pointer = false;
     let base: Type | undefined;
-    while (startsType()) {
+    while (startsType() || (base && is('*'))) {
       const w = next().v;
-      if (w === 'const') isConst = true;
+      if (w === '*') pointer = true;
+      else if (w === 'const') isConst = true;
       else if (w === 'static') isStatic = true;
       else if (w === 'unsigned') unsigned = true;
       else if (w in TYPE_WORDS) base = base === 'long' && w === 'int' ? 'long' : TYPE_WORDS[w];
     }
     let type: Type = base ?? 'int';
     if (unsigned) type = type === 'long' ? 'ulong' : type === 'char' ? 'byte' : 'uint';
-    return { type, isConst, isStatic };
+    // "char *teks" diperlakukan sebagai String; penunjuk lain sebagai array
+    if (pointer && type === 'char') { type = 'String'; pointer = false; }
+    return { type, isConst: isConst && !pointer, isStatic, pointer };
   }
 
   function primary(): Expr {
@@ -104,8 +108,9 @@ export function parse(source: string): Program {
       if (name in TYPE_WORDS && is('(')) {
         next();
         const e = expr();
+        const extra = TYPE_WORDS[name] === 'String' && eat(',') ? expr() : undefined;
         expect(')');
-        return { k: 'cast', to: TYPE_WORDS[name], e, line };
+        return { k: 'cast', to: TYPE_WORDS[name], e, extra, line };
       }
       if (eat('.')) name += '.' + ident();
       if (eat('(')) {
@@ -117,7 +122,9 @@ export function parse(source: string): Program {
       if (eat('[')) {
         const i = expr();
         expect(']');
-        return { k: 'index', name, i, line };
+        let j: Expr | undefined;
+        if (eat('[')) { j = expr(); expect(']'); }
+        return { k: 'index', name, i, j, line };
       }
       return { k: 'id', name, line };
     }
@@ -132,6 +139,7 @@ export function parse(source: string): Program {
   function unary(): Expr {
     const t = peek();
     if (t.t === 'op') {
+      if (t.v === '&') { next(); return { k: 'ref', e: unary(), line: t.line }; }
       if (t.v === '++' || t.v === '--') { next(); return { k: 'incdec', op: t.v, prefix: true, e: unary(), line: t.line }; }
       if (['!', '-', '+', '~'].includes(t.v)) { next(); return { k: 'un', op: t.v, e: unary(), line: t.line }; }
       if (t.v === '(' && startsType(1)) {
@@ -142,6 +150,15 @@ export function parse(source: string): Program {
       }
     }
     let e = primary();
+    // perintah pada hasil ekspresi: kata[i].length(), String(x).c_str()
+    while (eat('.')) {
+      const method = ident();
+      expect('(');
+      const args: Expr[] = [];
+      if (!is(')')) do args.push(expr()); while (eat(','));
+      expect(')');
+      e = { k: 'call', name: '.' + method, args, target: e, line: e.line };
+    }
     while (is('++') || is('--')) e = { k: 'incdec', op: next().v as '++', prefix: false, e, line: t.line };
     return e;
   }
@@ -172,6 +189,16 @@ export function parse(source: string): Program {
     return c;
   }
 
+  /** nilai awal: ekspresi biasa atau daftar { ... } yang boleh bertingkat */
+  function initializer(depth = 0): Expr {
+    const line = peek().line;
+    if (depth > 3 || !eat('{')) return expr();
+    const items: Expr[] = [];
+    while (!is('}')) { items.push(initializer(depth + 1)); if (!eat(',')) break; }
+    expect('}');
+    return { k: 'list', items, line };
+  }
+
   function declaration(spec: ReturnType<typeof typeSpec>, line: number): Stmt {
     const vars: Declarator[] = [];
     do {
@@ -181,20 +208,17 @@ export function parse(source: string): Program {
       if (eat('[')) {
         d.size = is(']') ? null : expr();
         expect(']');
+        if (eat('[')) {
+          d.size2 = is(']') ? null : expr();
+          expect(']');
+        }
       }
       if (OBJECT_TYPES.includes(spec.type) && eat('(')) {
         d.args = [];
         if (!is(')')) do d.args.push(expr()); while (eat(','));
         expect(')');
       }
-      if (eat('=')) {
-        if (eat('{')) {
-          const items: Expr[] = [];
-          while (!is('}')) { items.push(expr()); if (!eat(',')) break; }
-          expect('}');
-          d.init = { k: 'list', items, line: l };
-        } else d.init = expr();
-      }
+      if (eat('=')) d.init = initializer();
       vars.push(d);
     } while (eat(','));
     expect(';');
@@ -304,7 +328,10 @@ export function parse(source: string): Program {
       if (!is(')')) {
         do {
           if (peek().v === 'void' && peek(1).v === ')') { next(); break; }
-          params.push({ type: typeSpec().type, name: ident() });
+          const { type, pointer } = typeSpec();
+          const param = { type, name: ident(), array: pointer };
+          if (eat('[')) { if (!is(']')) expr(); expect(']'); param.array = true; }
+          params.push(param);
         } while (eat(','));
       }
       expect(')');

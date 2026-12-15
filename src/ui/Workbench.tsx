@@ -8,12 +8,13 @@ import { PART_NAME, useBoard, useParts, useStore, WIRE_COLORS, type Tool } from 
 import { MODULE_PINS, type PartProps, type PartType } from '../sim/types';
 import { Bench } from '../three/Bench';
 import { LED_HEX } from '../three/Parts';
+import { ScreenView } from './ScreenView';
 
 const TOOL_GROUPS: { title: string; tools: [Tool, string][] }[] = [
   { title: 'Alat', tools: [['select', 'Pilih'], ['delete', 'Hapus']] },
   { title: 'Komponen', tools: [['wire', 'Kabel'], ['resistor', 'Resistor'], ['led', 'LED'], ['rgb', 'LED RGB'], ['button', 'Tombol'], ['switch', 'Sakelar'], ['pot', 'Potensio'], ['buzzer', 'Buzzer'], ['ldr', 'LDR']] },
   { title: 'Elektronika', tools: [['capacitor', 'Kapasitor'], ['diode', 'Dioda'], ['transistor', 'Transistor'], ['battery', 'Baterai'], ['motor', 'Motor DC'], ['relay', 'Relay']] },
-  { title: 'Sensor & modul', tools: [['servo', 'Servo'], ['lcd', 'LCD'], ['ultrasonic', 'Ultrasonik'], ['dht', 'Suhu'], ['pir', 'Gerak'], ['gas', 'Gas'], ['soil', 'Tanah']] },
+  { title: 'Sensor & modul', tools: [['servo', 'Servo'], ['lcd', 'LCD'], ['oled', 'OLED'], ['ultrasonic', 'Ultrasonik'], ['dht', 'Suhu'], ['pir', 'Gerak'], ['gas', 'Gas'], ['soil', 'Tanah']] },
 ];
 const moduleHelp = (type: PartType): [string] => [`${PART_NAME[type]}: klik lubang paling kiri. Kaki: ${MODULE_PINS[type]!.join(', ')}.`];
 
@@ -41,7 +42,7 @@ const HELP: Record<Tool, [string, string?]> = {
   pot: ['Klik lubang paling kiri; potensiometer memakai 3 kolom.'],
   buzzer: ['Klik lubang untuk kaki (+).', 'Klik lubang untuk kaki (−).'],
   ldr: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
-  servo: moduleHelp('servo'), lcd: moduleHelp('lcd'), ultrasonic: moduleHelp('ultrasonic'), dht: moduleHelp('dht'),
+  servo: moduleHelp('servo'), lcd: moduleHelp('lcd'), oled: moduleHelp('oled'), ultrasonic: moduleHelp('ultrasonic'), dht: moduleHelp('dht'),
   pir: moduleHelp('pir'), gas: moduleHelp('gas'), soil: moduleHelp('soil'),
   rgb: moduleHelp('rgb'), switch: moduleHelp('switch'), relay: moduleHelp('relay'), transistor: moduleHelp('transistor'),
   capacitor: ['Klik lubang untuk kaki (+).', 'Klik lubang untuk kaki (−).'],
@@ -125,6 +126,7 @@ function Inspector({ part }: { part: Part }) {
           {part.type === 'relay' && running && live.powered.has(part.id) ? (live.engaged.has(part.id) ? ', COM tersambung ke NO' : ', COM tersambung ke NC') : ''}
         </p>
       )}
+      {running && live.screens.has(part.id) && <ScreenView screen={live.screens.get(part.id)!} />}
       {CONTROLS[part.type]?.map((c) => (
         <label key={c.key}>{c.label}: {c.show(Number(part.props[c.key] ?? 0))}
           <input type="range" min={c.min} max={c.max} step={c.step} value={Number(part.props[c.key] ?? 0)}

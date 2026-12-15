@@ -1,7 +1,8 @@
 // Papan virtual: menjalankan sketch dan menghitung rangkaian pada waktu simulasi.
 import { BOARDS, type BoardId, type BoardSpec } from '../sim/boards.js';
 import { solve, type Solution } from '../sim/circuit.js';
-import { defaultPins, type Part, type PinState } from '../sim/types.js';
+import { defaultPins, MODULE_PINS, type Part, type PinState } from '../sim/types.js';
+import { blankOled, Lcd, Oled, type Screen } from './display.js';
 import { compile, execute, type Host, type Run } from './interpreter.js';
 import { SketchError } from './lexer.js';
 
@@ -33,7 +34,8 @@ export class Machine {
   /** sudut tiap komponen servo */
   angles = new Map<string, number>();
   private servos: { pin: number | null; angle: number }[] = [];
-  private screen = { lines: [' '.repeat(16), ' '.repeat(16)], col: 0, row: 0, ready: false, backlight: false };
+  private lcd = new Lcd();
+  private oled = new Oled();
   private triggered = new Map<number, boolean>();
   private wake = 0;
   private toneEnd = new Map<number, number>();
@@ -138,51 +140,49 @@ export class Machine {
     }
   }
 
-  /** isi layar tiap LCD yang menyala */
-  screens(): Map<string, { lines: string[]; backlight: boolean }> {
+  /** apakah SDA dan SCL sebuah layar tersambung ke pin I2C yang benar */
+  private i2c(part: Part, sol: Solution) {
+    const names = MODULE_PINS[part.type]!;
+    const sda = sol.net(part.pins[names.indexOf('SDA')]), scl = sol.net(part.pins[names.indexOf('SCL')]);
+    const a = sol.net(`ard:${this.board.sda}`), b = sol.net(`ard:${this.board.scl}`);
+    return { ok: sda === a && scl === b, swapped: sda === b && scl === a, sda: sda === a, scl: scl === b };
+  }
+
+  /** isi tiap layar yang menyala */
+  screens(): Map<string, Screen> {
     const sol = this.solution();
-    const out = new Map<string, { lines: string[]; backlight: boolean }>();
+    const out = new Map<string, Screen>();
     for (const p of this.parts) {
-      if (p.type !== 'lcd' || !sol.powered.has(p.id)) continue;
-      const wired = sol.net(p.pins[2]) === sol.net(`ard:${this.board.sda}`) && sol.net(p.pins[3]) === sol.net(`ard:${this.board.scl}`);
-      const show = wired && this.screen.ready;
-      out.set(p.id, { lines: show ? this.screen.lines : ['', ''], backlight: wired && this.screen.backlight });
+      if ((p.type !== 'lcd' && p.type !== 'oled') || !sol.powered.has(p.id)) continue;
+      const wired = this.i2c(p, sol).ok;
+      if (p.type === 'oled') out.set(p.id, wired && this.oled.ready ? this.oled.view(this.time) : blankOled());
+      else out.set(p.id, wired && this.lcd.ready ? this.lcd.view(this.time) : { lines: ['', ''], backlight: false });
     }
     return out;
   }
 
-  /** petunjuk sambungan untuk modul yang sudah dipakai kode tetapi belum bekerja */
+  /** petunjuk untuk layar yang sudah dipakai kode tetapi belum menampilkan apa-apa */
   hints(): string[] {
-    if (!this.screen.ready) return [];
+    if (!this.lcd.ready && !this.oled.ready) return [];
     const sol = this.solution();
-    const { sda: SDA, scl: SCL, pinLabel } = this.board;
-    const sdaName = pinLabel(SDA), sclName = pinLabel(SCL);
-    return this.parts.filter((p) => p.type === 'lcd').flatMap((p) => {
-      if (!sol.powered.has(p.id)) return [`LCD belum dapat daya: sambungkan VCC ke ${pinLabel('5V')} dan GND ke GND.`];
-      const [sda, scl, a, b] = [p.pins[2], p.pins[3], `ard:${SDA}`, `ard:${SCL}`].map(sol.net);
-      if (sda === a && scl === b) return [];
-      if (sda === b && scl === a) return [`Kabel LCD tertukar: SDA harus ke ${sdaName} dan SCL ke ${sclName}.`];
-      const missing = [sda !== a && `SDA ke ${sdaName}`, scl !== b && `SCL ke ${sclName}`].filter(Boolean).join(' dan ');
-      return [`LCD belum menerima data: sambungkan ${missing}.`];
+    const { sda, scl, pinLabel } = this.board;
+    const sdaName = pinLabel(sda), sclName = pinLabel(scl);
+    return this.parts.flatMap((p) => {
+      if (!(p.type === 'lcd' && this.lcd.ready) && !(p.type === 'oled' && this.oled.ready)) return [];
+      const name = p.type === 'lcd' ? 'LCD' : 'OLED';
+      if (!sol.powered.has(p.id)) return [`${name} belum dapat daya: sambungkan VCC ke ${pinLabel('5V')} dan GND ke GND.`];
+      const wire = this.i2c(p, sol);
+      if (wire.swapped) return [`Kabel ${name} tertukar: SDA harus ke ${sdaName} dan SCL ke ${sclName}.`];
+      if (!wire.ok) {
+        const missing = [!wire.sda && `SDA ke ${sdaName}`, !wire.scl && `SCL ke ${sclName}`].filter(Boolean).join(' dan ');
+        return [`${name} belum menerima data: sambungkan ${missing}.`];
+      }
+      if (p.type === 'oled' && this.time > 1_000_000) {
+        if (this.oled.uncolored) return ['Teks OLED belum tampak: panggil display.setTextColor(SSD1306_WHITE).'];
+        if (this.oled.drew && !this.oled.shown) return ['OLED masih kosong: panggil display.display() setelah menggambar.'];
+      }
+      return [];
     });
-  }
-
-  private lcd(method: string, args: number[], text: string) {
-    const s = this.screen;
-    const blank = () => { s.lines = [' '.repeat(16), ' '.repeat(16)]; s.col = 0; s.row = 0; };
-    if (method === 'init' || method === 'begin') { blank(); s.ready = true; }
-    else if (method === 'clear') blank();
-    else if (method === 'home') { s.col = 0; s.row = 0; }
-    else if (method === 'backlight') s.backlight = true;
-    else if (method === 'noBacklight') s.backlight = false;
-    else if (method === 'setCursor') { s.col = Math.max(0, Math.trunc(args[0])); s.row = args[1] ? 1 : 0; }
-    else if (method === 'print') {
-      text = text.replace(/[\u00df\uffdf]/g, '°'); // (char)223 di LCD asli adalah simbol derajat
-      const line = s.lines[s.row];
-      const put = text.replace(/\n/g, '').slice(0, Math.max(0, 16 - s.col));
-      s.lines = s.lines.map((l, i) => (i === s.row ? line.slice(0, s.col) + put + line.slice(s.col + put.length) : l));
-      s.col += text.length;
-    }
   }
 
   private expireTones() {
@@ -286,7 +286,9 @@ export class Machine {
         this.moveServos();
       },
       servoRead: (h) => ({ angle: this.servos[h].angle, attached: this.servos[h].pin !== null }),
-      lcd: (method, args, text) => this.lcd(method, args, text),
+      lcd: (method, args, text, data) => this.lcd.command(method, args, (method === 'print' ? text.replace(/[\u00df\uffdf]/g, '°') : text), data),
+      oled: (method, args, text, data) => this.oled.command(method, args, text, data, this.time),
+      textBounds: (text, x, y) => this.oled.bounds(text, x, y),
     };
   }
 }

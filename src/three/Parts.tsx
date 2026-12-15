@@ -1,3 +1,4 @@
+import type { Screen } from '../arduino/display';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo, type ReactNode } from 'react';
 import { CatmullRomCurve3, Quaternion, TubeGeometry, Vector3 } from 'three';
@@ -47,7 +48,7 @@ export interface PartViewProps {
   burned?: boolean;
   powered?: boolean;
   angle?: number;
-  screen?: { lines: string[]; backlight: boolean };
+  screen?: Screen;
   selected?: boolean;
   positions?: V3[];
   onPick?: (e: ThreeEvent<MouseEvent>) => void;

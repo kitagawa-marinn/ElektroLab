@@ -1,6 +1,6 @@
 export type PartType =
   | 'wire' | 'resistor' | 'led' | 'button' | 'pot' | 'buzzer' | 'ldr'
-  | 'servo' | 'lcd' | 'ultrasonic' | 'dht' | 'pir' | 'gas' | 'soil'
+  | 'servo' | 'lcd' | 'oled' | 'ultrasonic' | 'dht' | 'pir' | 'gas' | 'soil'
   | 'capacitor' | 'diode' | 'transistor' | 'battery' | 'motor' | 'rgb' | 'switch' | 'relay';
 export type LedColor = 'merah' | 'kuning' | 'hijau' | 'biru';
 
@@ -38,12 +38,12 @@ export interface Part {
 
 export const PIN_COUNT: Record<PartType, number> = {
   wire: 2, resistor: 2, led: 2, button: 2, pot: 3, buzzer: 2, ldr: 2,
-  servo: 3, lcd: 4, ultrasonic: 4, dht: 3, pir: 3, gas: 3, soil: 3,
+  servo: 3, lcd: 4, oled: 4, ultrasonic: 4, dht: 3, pir: 3, gas: 3, soil: 3,
   capacitor: 2, diode: 2, transistor: 3, battery: 2, motor: 2, rgb: 4, switch: 3, relay: 6,
 };
 export const PART_NAME: Record<PartType, string> = {
   wire: 'Kabel', resistor: 'Resistor', led: 'LED', button: 'Tombol', pot: 'Potensiometer', buzzer: 'Buzzer', ldr: 'Sensor cahaya',
-  servo: 'Motor servo', lcd: 'LCD 16x2 I2C', ultrasonic: 'Sensor ultrasonik', dht: 'Sensor suhu DHT11', pir: 'Sensor gerak PIR',
+  servo: 'Motor servo', lcd: 'LCD 16x2 I2C', oled: 'Layar OLED 128x64', ultrasonic: 'Sensor ultrasonik', dht: 'Sensor suhu DHT11', pir: 'Sensor gerak PIR',
   gas: 'Sensor gas MQ-2', soil: 'Sensor kelembapan tanah',
   capacitor: 'Kapasitor', diode: 'Dioda', transistor: 'Transistor NPN', battery: 'Baterai 9V', motor: 'Motor DC',
   rgb: 'LED RGB', switch: 'Sakelar geser', relay: 'Modul relay',
@@ -53,6 +53,7 @@ export const MODULE_PINS: Partial<Record<PartType, string[]>> = {
   pot: ['1', 'OUT', '2'],
   servo: ['SIG', 'VCC', 'GND'],
   lcd: ['GND', 'VCC', 'SDA', 'SCL'],
+  oled: ['GND', 'VCC', 'SCL', 'SDA'],
   ultrasonic: ['VCC', 'TRIG', 'ECHO', 'GND'],
   dht: ['VCC', 'DATA', 'GND'],
   pir: ['VCC', 'OUT', 'GND'],

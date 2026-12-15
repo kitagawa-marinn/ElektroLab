@@ -36,6 +36,7 @@ export interface Reading {
 const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number; min: number; out?: number }>> = {
   servo: { vcc: 1, gnd: 2, load: 500, min: 4.4 },
   lcd: { vcc: 1, gnd: 0, load: 250, min: 4.4 },
+  oled: { vcc: 1, gnd: 0, load: 250, min: 3 },
   ultrasonic: { vcc: 0, gnd: 3, load: 330, min: 4.4, out: 2 },
   dht: { vcc: 0, gnd: 2, load: 5000, min: 3 },
   pir: { vcc: 0, gnd: 2, load: 5000, min: 4.4, out: 1 },

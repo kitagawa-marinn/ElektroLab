@@ -105,6 +105,8 @@ input[type='range'] { width: 100%; accent-color: var(--teal); }
 .palette > .inspector .meter small { display: block; font-size: 11px; line-height: 1.1; }
 
 .code { display: flex; flex-direction: column; gap: 8px; }
+.screens { display: grid; gap: 6px; justify-items: center; }
+.screen-view { display: block; width: 100%; max-width: 300px; height: auto; border: 4px solid #14222e; border-radius: 6px; image-rendering: pixelated; }
 .code header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .editor { flex: 1 1 300px; min-height: 200px; border-radius: 8px; background: #10202d; color: #e4edf2; display: flex; overflow: hidden; }
 .editor .scroll { flex: 1; overflow: auto; display: flex; align-items: flex-start; padding: 10px 0; }

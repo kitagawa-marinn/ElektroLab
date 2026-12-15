@@ -57,7 +57,7 @@ function scan(src: string, firstLine: number): Token[] {
 }
 
 const MAX_EXPANDED = 40_000;
-export const LIBRARIES = ['Arduino.h', 'Wire.h', 'Servo.h', 'ESP32Servo.h', 'LiquidCrystal_I2C.h', 'DHT.h'];
+export const LIBRARIES = ['Arduino.h', 'Wire.h', 'SPI.h', 'Servo.h', 'ESP32Servo.h', 'LiquidCrystal_I2C.h', 'DHT.h', 'Adafruit_GFX.h', 'Adafruit_SSD1306.h'];
 
 /** Tokenisasi + #define sederhana (tanpa argumen). `includes` diisi library yang dipakai. */
 export function lex(source: string, includes: Set<string> = new Set()): Token[] {
@@ -92,7 +92,10 @@ export function lex(source: string, includes: Set<string> = new Set()): Token[] 
       return expand(body.map((b) => ({ ...b, line: tk.line })), depth + 1);
     });
 
-  const out = expand(scan(code, 1), 0);
+  const out = expand(scan(code, 1), 0)
+    .filter((tk) => !(tk.t === 'id' && tk.v === 'PROGMEM'))
+    // tulisan biner gaya Arduino: B00100
+    .map((tk): Token => (tk.t === 'id' && /^B[01]{1,8}$/.test(tk.v) ? { ...tk, t: 'num', v: `0b${tk.v.slice(1)}` } : tk));
   out.push({ t: 'eof', v: '', line: out.length ? out[out.length - 1].line : 1 });
   return out;
 }

@@ -38,6 +38,8 @@ interface Sample {
   motor: number;
   /** arus tiap warna LED RGB pertama, mA */
   rgb: number[];
+  /** sidik gambar OLED; kosong bila tidak ada piksel yang menyala */
+  oled: string;
 }
 
 /** Menjalankan rangkaian tanpa tampilan, dipakai untuk menilai jawaban. */
@@ -63,7 +65,12 @@ export function simulate(parts: Part[], code: string, ms: number, every = 50, bo
     }
     const angles = [...m.angles.values()];
     const screen = [...m.screens().values()].flatMap((s) => (s.backlight ? s.lines : [])).join('\n');
-    samples.push({ t, mA, buzzer, angles, screen, motor, rgb });
+    let oled = '';
+    for (const s of m.screens().values()) {
+      if (!s.pixels?.includes(1)) continue;
+      oled += s.pixels.reduce((hash, on, i) => (on ? (Math.imul(hash, 31) + i) | 0 : hash), 7).toString(36);
+    }
+    samples.push({ t, mA, buzzer, angles, screen, motor, rgb, oled });
     if (m.error) break;
   }
   return { samples, burned: m.burned, error: m.error, warnings: [...warnings] };
@@ -1061,6 +1068,157 @@ void loop() {
       const level = (r: typeof a) => Math.max(0, ...r.samples.at(-1)!.mA.values());
       if (Math.abs(level(a) - level(b)) < 2) return no('Terang LED belum mengikuti putaran potensiometer. Periksa GPIO34, GPIO23, dan map() 0–4095.');
       return ok('Peredup lampu ESP32-mu bekerja.');
+    }),
+  },
+  {
+    id: 'lcd-jalan',
+    title: 'Teks berjalan di LCD',
+    goal: 'Buat tulisan yang bergeser di layar LCD.',
+    theory: [
+      'LCD menampilkan 16 huruf per baris. Untuk teks panjang, tampilkan potongannya lalu geser sedikit demi sedikit.',
+      'Cara lain: lcd.scrollDisplayLeft() menggeser seluruh layar. lcd.createChar() membuat gambar kecil sendiri.',
+    ],
+    steps: ['LCD: VCC ke 5V, GND ke GND.', 'SDA ke A4, SCL ke A5.', 'Geser teksnya di dalam loop() dengan delay sekitar 300 ms.'],
+    hint: 'lcd.setCursor(0, 0); lcd.print("Halo!"); lcd.scrollDisplayLeft(); delay(300);',
+    usesCode: true,
+    starter: `#include <LiquidCrystal_I2C.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `#include <LiquidCrystal_I2C.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+byte hati[8] = {B00000, B01010, B11111, B11111, B01110, B00100, B00000, B00000};
+String pesan = "                Halo! Selamat belajar elektronika                ";
+int posisi = 0;
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+  lcd.createChar(0, hati);
+}
+
+void loop() {
+  // teks berjalan: tampilkan 16 huruf, lalu geser satu huruf
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(pesan.substring(posisi, posisi + 16));
+  // animasi hati di baris kedua
+  lcd.setCursor(posisi % 16, 1);
+  lcd.write(byte(0));
+  posisi++;
+  if (posisi > pesan.length() - 16) posisi = 0;
+  delay(300);
+}
+`,
+      parts: [
+        ...powerRails(),
+        part('c1', 'lcd', ['b:j17', 'b:j18', 'b:j19', 'b:j20']),
+        ...feed('b:h18', 'b:h17', 18, 17), wire('s2', 'ard:A4', 'b:h19', BLUE), wire('s3', 'ard:A5', 'b:h20', '#2b8a3e'),
+      ],
+    },
+    check: guard((parts, code, board) => {
+      if (!has(parts, 'lcd')) return no('Butuh layar LCD.');
+      const r = run(parts, code, 4000, board);
+      if (r.problem) return no(r.problem);
+      const frames = r.samples.map((s) => s.screen.split('\n'));
+      if (!frames.at(-1)![0]) return no('Layar belum menyala. Periksa daya, SDA/SCL, lcd.init(), dan lcd.backlight().');
+      // bergeser: isi baris sama dengan sebelumnya, hanya pindah 1-3 huruf
+      const moved = (a = '', b = '') => a !== b && !!a.trim() && !!b.trim()
+        && [1, 2, 3].some((k) => b.slice(0, -k) === a.slice(k) || a.slice(0, -k) === b.slice(k));
+      const shifts = frames.filter((f, i) => i && (moved(frames[i - 1][0], f[0]) || moved(frames[i - 1][1], f[1]))).length;
+      if (shifts < 3) return no('Teksnya belum berjalan. Geser tulisannya sedikit demi sedikit di dalam loop().');
+      return ok('Teks berjalanmu bekerja.');
+    }),
+  },
+  {
+    id: 'oled-animasi',
+    title: 'Teks dan animasi di OLED',
+    goal: 'Gambar teks dan benda bergerak di layar OLED 128x64.',
+    theory: [
+      'OLED 128x64 bisa menggambar titik, garis, kotak, lingkaran, dan teks berbagai ukuran.',
+      'Animasi dibuat dengan mengulang: clearDisplay(), gambar di posisi baru, lalu display().',
+    ],
+    steps: ['OLED: VCC ke 5V, GND ke GND.', 'SDA ke A4, SCL ke A5.', 'Di loop(), ubah posisi gambar sedikit demi sedikit.'],
+    hint: 'display.clearDisplay(); display.fillCircle(x, 32, 8, SSD1306_WHITE); display.display(); x += 4;',
+    usesCode: true,
+    starter: `#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+
+void setup() {
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.setTextColor(SSD1306_WHITE);
+}
+
+void loop() {
+
+}
+`,
+    solution: {
+      code: `#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+
+int teks = 128;
+int x = 20;
+int arah = 4;
+
+void setup() {
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextWrap(false);
+}
+
+void loop() {
+  display.clearDisplay();
+
+  // teks berjalan
+  display.setTextSize(2);
+  display.setCursor(teks, 4);
+  display.print("Halo ElektroLab!");
+
+  // animasi bola memantul
+  display.drawRect(0, 28, 128, 36, SSD1306_WHITE);
+  display.fillCircle(x, 46, 8, SSD1306_WHITE);
+  display.display();
+
+  teks -= 4;
+  if (teks < -192) teks = 128;
+  x += arah;
+  if (x > 116 || x < 12) arah = -arah;
+  delay(50);
+}
+`,
+      parts: [
+        ...powerRails(),
+        part('c1', 'oled', ['b:j17', 'b:j18', 'b:j19', 'b:j20']),
+        ...feed('b:h18', 'b:h17', 18, 17), wire('s2', 'ard:A5', 'b:h19', '#2b8a3e'), wire('s3', 'ard:A4', 'b:h20', BLUE),
+      ],
+    },
+    check: guard((parts, code, board) => {
+      if (!has(parts, 'oled')) return no('Butuh layar OLED.');
+      const r = run(parts, code, 3000, board);
+      if (r.problem) return no(r.problem);
+      const frames = new Set(r.samples.map((s) => s.oled).filter(Boolean));
+      if (!frames.size) return no('Layar OLED masih kosong. Periksa daya, SDA/SCL, display.begin(), dan display.display().');
+      if (frames.size < 5) return no('Gambarnya belum bergerak. Ubah posisinya di loop(), lalu panggil display.display().');
+      return ok('Animasi OLED-mu bekerja.');
     }),
   },
 ];
