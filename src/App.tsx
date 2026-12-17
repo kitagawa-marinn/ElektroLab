@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useAccount } from './account/account';
 import { useStore } from './store';
+import { isProjectId } from './projects/projects';
 import { Catalog } from './ui/Catalog';
 import { ClassPage } from './ui/ClassPage';
 import { CodePanel } from './ui/CodePanel';
 import { LessonPanel } from './ui/LessonPanel';
+import { ProjectPanel } from './ui/ProjectPanel';
+import { Projects } from './ui/Projects';
 import { useBuzzerSound, useClock, useNarrow } from './ui/useSimulation';
 import { SelectedPart, Workbench, type Panels } from './ui/Workbench';
 
@@ -22,7 +25,7 @@ function savedPanels(): Panels {
 }
 
 export function App() {
-  const [page, setPage] = useState<'lab' | 'catalog' | 'class'>('lab');
+  const [page, setPage] = useState<'lab' | 'projects' | 'catalog' | 'class'>('lab');
   const [pane, setPane] = useState<Pane>('bench');
   const [muted, setMuted] = useState(false);
   const [panels, setPanels] = useState(savedPanels);
@@ -34,7 +37,7 @@ export function App() {
   // kalau kodenya salah, tampilkan supaya barisnya bisa dilihat
   const codeError = useStore((s) => s.codeError);
   useEffect(() => { if (codeError) setPanels((p) => ({ ...p, code: true })); }, [codeError]);
-  const { running, run, stop } = useStore();
+  const { running, run, stop, lessonId, openLesson } = useStore();
   const session = useAccount((s) => s.session);
   const refresh = useAccount((s) => s.refresh);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -50,6 +53,7 @@ export function App() {
         </h1>
         <nav aria-label="Halaman">
           <button aria-current={page === 'lab' ? 'page' : undefined} onClick={() => setPage('lab')}>Lab</button>
+          <button aria-current={page === 'projects' ? 'page' : undefined} onClick={() => setPage('projects')}>Projek</button>
           <button aria-current={page === 'catalog' ? 'page' : undefined} onClick={() => setPage('catalog')}>Katalog</button>
           <button aria-current={page === 'class' ? 'page' : undefined} onClick={() => setPage('class')}>Kelas</button>
         </nav>
@@ -61,9 +65,9 @@ export function App() {
           </div>
         )}
       </header>
-      {page === 'catalog' ? <Catalog /> : page === 'class' ? <ClassPage openLab={() => { setPane('bench'); setPage('lab'); }} /> : (
+      {page === 'catalog' ? <Catalog /> : page === 'projects' ? <Projects openLab={() => { setPane('bench'); setPage('lab'); }} /> : page === 'class' ? <ClassPage openLab={() => { setPane('bench'); setPage('lab'); }} /> : (
         <main className="lab" data-pane={pane} data-lesson={panels.lesson ? 'on' : 'off'} data-code={panels.code ? 'on' : 'off'}>
-          <LessonPanel />
+          {isProjectId(lessonId) ? <ProjectPanel showProjects={() => setPage('projects')} openMission={() => openLesson('led')} /> : <LessonPanel />}
           <Workbench narrow={narrow} panels={panels} togglePanel={togglePanel} />
           <div className="side">
             {!narrow && <SelectedPart />}

@@ -4,6 +4,7 @@ import { profileOf, readSession } from './account/saved';
 import { Machine } from './arduino/machine';
 import { SketchError } from './arduino/lexer';
 import { LESSONS, type CheckResult } from './lessons/lessons';
+import { isProjectId, projectById, PROJECT_PREFIX, stateAt } from './projects/projects';
 import { type Reading } from './sim/circuit';
 import { boardPins, COLS, describePin } from './sim/board';
 import { BOARDS, type BoardId } from './sim/boards';
@@ -22,14 +23,21 @@ const keyOf = (profile: string) => (profile ? `elektrolab-v1:${profile}` : 'elek
 function load(profile: string): Saved {
   try {
     const raw = localStorage.getItem(keyOf(profile));
-    if (raw) return JSON.parse(raw) as Saved;
+    if (raw) {
+      const saved = JSON.parse(raw) as Saved;
+      return known(saved.lessonId) ? saved : { ...saved, lessonId: 'led' };
+    }
   } catch { /* penyimpanan tidak tersedia */ }
   return { lessonId: 'led', work: {}, done: [] };
 }
 const fresh = (id: string): Workspace => {
-  const lesson = LESSONS.find((l) => l.id === id)!;
+  const project = isProjectId(id) ? projectById(id.slice(PROJECT_PREFIX.length)) : undefined;
+  if (project) return stateAt(project, 0);
+  const lesson = LESSONS.find((l) => l.id === id) ?? LESSONS[1];
   return { parts: [], code: lesson.starter, board: lesson.board ?? 'uno' };
 };
+/** id yang masih dikenal; selain itu kembali ke misi pertama */
+const known = (id: string) => LESSONS.some((l) => l.id === id) || (isProjectId(id) && !!projectById(id.slice(PROJECT_PREFIX.length)));
 
 export interface Live {
   readings: Map<string, Reading>;
@@ -81,6 +89,8 @@ interface State extends Saved {
   stop(): void;
   tick(ms: number): void;
   openLesson(id: string): void;
+  /** buka projek di Lab pada langkah tertentu (rangkaian sampai langkah itu dipasang) */
+  openProject(id: string, step?: number): void;
   checkAnswer(): void;
   loadSolution(): void;
   clearBoard(): void;
@@ -212,6 +222,12 @@ export const useStore = create<State>((set, get) => {
       get().stop();
       set({ lessonId, work: { ...get().work, [lessonId]: get().work[lessonId] ?? fresh(lessonId) }, pending: [], selected: null, result: null, codeError: null, notice: null });
     },
+    openProject: (projectId, step = 0) => {
+      const project = projectById(projectId);
+      if (!project) return;
+      get().openLesson(PROJECT_PREFIX + projectId);
+      save(stateAt(project, step));
+    },
     checkAnswer: () => {
       const lesson = LESSONS.find((l) => l.id === get().lessonId)!;
       if (!lesson.check) return;
@@ -245,8 +261,7 @@ export const useStore = create<State>((set, get) => {
     importFile: (text) => {
       try {
         const project = importProject(text);
-        const known = LESSONS.some((l) => l.id === project.lessonId);
-        get().openLesson(known ? project.lessonId : 'bebas');
+        get().openLesson(known(project.lessonId) ? project.lessonId : 'bebas');
         save({ parts: project.parts, code: project.code, board: project.board });
         set({ notice: 'Rangkaian berhasil diimpor.' });
       } catch (err) {
