@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://elektrolab-3d-chi.vercel.app/sitemap.xml
