@@ -30,7 +30,7 @@ function Cylinder({ at, r, h, color, front = false, metal = 0 }: { at: V3; r: nu
   );
 }
 
-function Display({ kind, screen, powered, size }: { kind: 'lcd' | 'oled'; screen?: Screen; powered: boolean; size: [number, number] }) {
+export function Display({ kind, screen, powered, size }: { kind: 'lcd' | 'oled'; screen?: Screen; powered: boolean; size: [number, number] }) {
   const { canvas, texture } = useMemo(() => {
     const c = Object.assign(document.createElement('canvas'), screenSize(kind));
     const t = new CanvasTexture(c);

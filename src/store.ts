@@ -4,7 +4,7 @@ import { profileOf, readSession } from './account/saved';
 import { Machine } from './arduino/machine';
 import { SketchError } from './arduino/lexer';
 import { LESSONS, type CheckResult } from './lessons/lessons';
-import { isProjectId, projectById, PROJECT_PREFIX, stateAt } from './projects/projects';
+import { isProjectId, projectById, projectOf, PROJECT_PREFIX, signature, stateOf } from './projects/projects';
 import { type Reading } from './sim/circuit';
 import { boardPins, COLS, describePin } from './sim/board';
 import { BOARDS, type BoardId } from './sim/boards';
@@ -25,14 +25,20 @@ function load(profile: string): Saved {
     const raw = localStorage.getItem(keyOf(profile));
     if (raw) {
       const saved = JSON.parse(raw) as Saved;
-      return known(saved.lessonId) ? saved : { ...saved, lessonId: 'led' };
+      // simpanan projek yang rangkaiannya sudah berubah di versi baru dibuang
+      const work = Object.fromEntries(Object.entries(saved.work ?? {}).filter(([id, w]) => {
+        const project = projectOf(id);
+        return !isProjectId(id) || (!!project && w.parts.map((q) => q.id).join(',') === signature(project));
+      }));
+      const next = { ...saved, work };
+      return known(next.lessonId) ? next : { ...next, lessonId: 'led' };
     }
   } catch { /* penyimpanan tidak tersedia */ }
   return { lessonId: 'led', work: {}, done: [] };
 }
 const fresh = (id: string): Workspace => {
-  const project = isProjectId(id) ? projectById(id.slice(PROJECT_PREFIX.length)) : undefined;
-  if (project) return stateAt(project, 0);
+  const project = projectOf(id);
+  if (project) return stateOf(project);
   const lesson = LESSONS.find((l) => l.id === id) ?? LESSONS[1];
   return { parts: [], code: lesson.starter, board: lesson.board ?? 'uno' };
 };
@@ -89,8 +95,12 @@ interface State extends Saved {
   stop(): void;
   tick(ms: number): void;
   openLesson(id: string): void;
-  /** buka projek di Lab pada langkah tertentu (rangkaian sampai langkah itu dipasang) */
+  /** buka projek di Lab pada langkah perakitan tertentu */
   openProject(id: string, step?: number): void;
+  projectStep: number;
+  setProjectStep(step: number): void;
+  /** kembalikan rangkaian dan kode projek yang sedang dibuka ke bentuk awal */
+  resetProject(): void;
   checkAnswer(): void;
   loadSolution(): void;
   clearBoard(): void;
@@ -120,7 +130,7 @@ export const useStore = create<State>((set, get) => {
     profile: firstProfile,
     tool: 'select', pending: [], hover: null, selected: null,
     ohms: 220, ledColor: 'merah', wireColor: WIRE_COLORS[0], capacitance: 1000,
-    running: false, live: IDLE, codeError: null, result: null, notice: null, viewReset: 0,
+    projectStep: 0, running: false, live: IDLE, codeError: null, result: null, notice: null, viewReset: 0,
 
     setTool: (tool) => set({ tool, pending: [], selected: null, notice: null }),
     setOption: (o) => set(o),
@@ -226,7 +236,15 @@ export const useStore = create<State>((set, get) => {
       const project = projectById(projectId);
       if (!project) return;
       get().openLesson(PROJECT_PREFIX + projectId);
-      save(stateAt(project, step));
+      set({ projectStep: Math.max(0, Math.min(step, project.steps.length - 1)) });
+    },
+    setProjectStep: (projectStep) => set({ projectStep }),
+    resetProject: () => {
+      const project = projectOf(get().lessonId);
+      if (!project) return;
+      get().stop();
+      save(stateOf(project));
+      set({ codeError: null, notice: null });
     },
     checkAnswer: () => {
       const lesson = LESSONS.find((l) => l.id === get().lessonId)!;

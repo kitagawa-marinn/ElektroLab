@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
-import { boardOf, materialsOf, PROJECTS, stateAt, type Project } from '../projects/projects';
-import { BOARDS } from '../sim/boards';
+import { useState } from 'react';
+import { boardName, PROJECTS, type Project } from '../projects/projects';
 import { useStore } from '../store';
 
 type Tab = 'bahan' | 'alat' | 'rakit' | 'uji';
@@ -29,7 +28,7 @@ export function Projects({ openLab }: { openLab: () => void }) {
               <span className={`level ${p.level.toLowerCase()}`}>{p.level}</span>
               <strong>{p.title}</strong>
               <span>{p.summary}</span>
-              <small className="muted">{p.minutes} menit · {p.steps.length} langkah · {materialsOf(p).length} bahan</small>
+              <small className="muted">{p.minutes} menit · {p.steps.length} langkah · {p.materials.length} bahan</small>
             </button>
           </li>
         ))}
@@ -42,7 +41,7 @@ function Detail({ project, back, openLab }: { project: Project; back: () => void
   const [tab, setTab] = useState<Tab>('bahan');
   const [have, setHave] = useState<ReadonlySet<string>>(new Set());
   const openProject = useStore((s) => s.openProject);
-  const materials = useMemo(() => materialsOf(project), [project]);
+  const materials = project.materials;
   const last = project.steps.length - 1;
   const start = (step: number) => { openProject(project.id, step); openLab(); };
   const toggle = (name: string) => setHave((h) => { const n = new Set(h); if (n.has(name)) n.delete(name); else n.add(name); return n; });
@@ -54,11 +53,11 @@ function Detail({ project, back, openLab }: { project: Project; back: () => void
           <span className={`level ${project.level.toLowerCase()}`}>{project.level}</span>
           <h2>{project.title}</h2>
           <p>{project.summary}</p>
-          <small className="muted">{project.minutes} menit · papan {BOARDS[boardOf(project)].name} · {stateAt(project, last).parts.length} komponen dan kabel</small>
+          <small className="muted">{project.minutes} menit · papan {boardName(project.board)} · {project.materials.length} bahan</small>
         </div>
         <div className="cta">
-          <button className="btn primary" onClick={() => start(0)}>Rakit di Lab, langkah demi langkah</button>
-          <button className="btn" onClick={() => start(last)}>Langsung coba rangkaian jadi</button>
+          <button className="btn primary" onClick={() => start(0)}>Rakit dan uji, langkah demi langkah</button>
+          <button className="btn" onClick={() => start(last)}>Langsung coba yang sudah jadi</button>
         </div>
       </header>
       <div className="tabs" role="tablist" aria-label="Isi projek">
@@ -97,18 +96,18 @@ function Detail({ project, back, openLab }: { project: Project; back: () => void
                   <strong>{s.title}</strong>
                   <p>{s.text}</p>
                 </div>
-                <button className="btn" onClick={() => start(i)}>Lihat di Lab</button>
+                <button className="btn" onClick={() => start(i)}>Lihat langkah ini</button>
               </li>
             ))}
           </ol>
         )}
         {tab === 'uji' && (
           <>
-            <p>Buka rangkaian jadinya di Lab, tekan Jalankan, lalu coba:</p>
+            <p>Buka adegan 3D-nya, tekan Jalankan, lalu coba:</p>
             <ul>{project.tests.map((t) => <li key={t}>{t}</li>)}</ul>
             <h3>Ide pengembangan</h3>
             <ul>{project.ideas.map((t) => <li key={t}>{t}</li>)}</ul>
-            <button className="btn primary" onClick={() => start(last)}>Buka rangkaian jadi di Lab</button>
+            <button className="btn primary" onClick={() => start(last)}>Coba yang sudah jadi</button>
           </>
         )}
       </section>

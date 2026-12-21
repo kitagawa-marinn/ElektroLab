@@ -1,23 +1,18 @@
-import { useState } from 'react';
-import { PROJECT_PREFIX, projectById, stateAt } from '../projects/projects';
+import { projectOf } from '../projects/projects';
 import { useStore } from '../store';
 
 /** Panel kiri di Lab saat sebuah projek dibuka: langkah perakitan satu per satu. */
 export function ProjectPanel({ showProjects, openMission }: { showProjects: () => void; openMission: () => void }) {
   const lessonId = useStore((s) => s.lessonId);
-  const parts = useStore((s) => s.work[s.lessonId]?.parts.length ?? 0);
-  const openProject = useStore((s) => s.openProject);
-  const clearBoard = useStore((s) => s.clearBoard);
-  const project = projectById(lessonId.slice(PROJECT_PREFIX.length))!;
+  const step = useStore((s) => s.projectStep);
+  const running = useStore((s) => s.running);
+  const setStep = useStore((s) => s.setProjectStep);
+  const stop = useStore((s) => s.stop);
+  const reset = useStore((s) => s.resetProject);
+  const project = projectOf(lessonId)!;
   const last = project.steps.length - 1;
-  // papan yang sudah berisi dianggap sedang dikerjakan; mulai dari langkah terakhir
-  const [step, setStep] = useState(() => (parts > 0 ? last : 0));
-  const go = (n: number) => {
-    setStep(n);
-    openProject(project.id, n);
-  };
-  const now = project.steps[step];
-  const full = stateAt(project, last).parts.length;
+  const now = project.steps[Math.min(step, last)];
+  const go = (n: number) => { if (running) stop(); setStep(n); };
   return (
     <section className="panel lesson project-panel" aria-label="Langkah perakitan projek">
       <div className="row between">
@@ -31,14 +26,13 @@ export function ProjectPanel({ showProjects, openMission }: { showProjects: () =
       </div>
       <h3>{now.title}</h3>
       <p>{now.text}</p>
-      {now.code && <p className="hint">Program sudah dimuat di panel Kode. Tekan Jalankan di atas untuk mengujinya.</p>}
       <div className="row">
         <button className="btn" disabled={step === 0} onClick={() => go(step - 1)}>‹ Kembali</button>
         <button className="btn primary" disabled={step === last} onClick={() => go(step + 1)}>Lanjut ›</button>
       </div>
       {step === last && (
         <div className="result good">
-          <p>Rangkaian lengkap ({full} komponen). Coba hal berikut:</p>
+          <p>Rakitan selesai. Tekan Jalankan di atas, lalu coba:</p>
           <ul>{project.tests.map((t) => <li key={t}>{t}</li>)}</ul>
         </div>
       )}
@@ -50,8 +44,8 @@ export function ProjectPanel({ showProjects, openMission }: { showProjects: () =
           ))}
         </ol>
       </details>
-      <button className="ghost solution" onClick={() => { if (confirm('Kosongkan papan dan rakit sendiri sambil mengikuti langkah?')) clearBoard(); }}>
-        Kosongkan papan, rakit sendiri
+      <button className="ghost solution" onClick={() => { if (confirm('Kembalikan kode dan rangkaian ke bentuk awal projek?')) reset(); }}>
+        Kembalikan kode awal
       </button>
     </section>
   );

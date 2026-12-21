@@ -1,40 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { LESSONS, simulate } from '../src/lessons/lessons';
-import { materialsOf, PROJECTS, stateAt } from '../src/projects/projects';
-import { boardOf } from '../src/projects/projects';
+import { Machine } from '../src/arduino/machine';
+import { PIN_COUNT } from '../src/sim/types';
+import { PROJECTS } from '../src/projects/projects';
+import { SCENES } from '../src/projects/scenes';
 
 describe('projek', () => {
-  it('id unik dan misi sumber ada', () => {
+  it('id unik dan setiap projek punya adegan 3D', () => {
     expect(new Set(PROJECTS.map((p) => p.id)).size).toBe(PROJECTS.length);
-    for (const p of PROJECTS) expect(LESSONS.some((l) => l.id === p.from), p.id).toBe(true);
+    for (const p of PROJECTS) expect(SCENES[p.id], p.id).toBeTypeOf('function');
   });
 
   for (const p of PROJECTS) {
     describe(p.title, () => {
-      const lesson = LESSONS.find((l) => l.id === p.from)!;
-      it('setiap komponen dipasang tepat satu kali', () => {
-        const ids = p.steps.flatMap((s) => s.add ?? []);
-        expect(ids.every((id) => lesson.solution.parts.some((x) => x.id === id)), 'id tidak dikenal').toBe(true);
-        expect([...ids].sort()).toEqual(lesson.solution.parts.map((x) => x.id).sort());
-      });
-      it('ada tepat satu langkah kode, di akhir', () => {
-        expect(p.steps.filter((s) => s.code).length).toBe(1);
-        expect(p.steps.at(-1)!.code).toBe(true);
-        expect(stateAt(p, 0).code).not.toBe(lesson.solution.code);
-        expect(stateAt(p, p.steps.length - 1).code).toBe(lesson.solution.code);
-      });
-      it('rangkaian jadi berjalan tanpa error', () => {
-        const { parts, code } = stateAt(p, p.steps.length - 1);
-        const res = simulate(parts, code, 1500, 50, boardOf(p));
-        expect(res.error).toBeNull();
-        expect(res.burned.size).toBe(0);
-      });
-      it('bahan terhitung dan tidak kosong', () => {
-        const m = materialsOf(p);
-        expect(m.length).toBeGreaterThan(3);
-        expect(m.every((x) => x.qty > 0 && x.name && x.use)).toBe(true);
+      it('isi lengkap', () => {
+        expect(p.steps.length).toBeGreaterThanOrEqual(4);
+        expect(p.materials.length).toBeGreaterThan(3);
+        expect(p.tools.length).toBeGreaterThan(0);
         expect(p.tests.length).toBeGreaterThan(0);
+        expect(new Set(p.parts.map((q) => q.id)).size).toBe(p.parts.length);
+        for (const q of p.parts) expect(q.pins.length, q.id).toBe(PIN_COUNT[q.type]);
+      });
+      it('pengatur mengarah ke komponen yang ada', () => {
+        for (const i of p.inputs) expect(p.parts.some((q) => q.id === i.part), i.part).toBe(true);
+      });
+      it('program berjalan tanpa error, peringatan, atau komponen rusak', () => {
+        const m = new Machine(structuredClone(p.parts), p.code, p.board);
+        m.step(2000);
+        const sol = m.solution();
+        expect(m.error).toBeNull();
+        expect(sol.warnings).toEqual([]);
+        expect(m.burned.size).toBe(0);
       });
     });
   }
+});
+
+describe('penyiram tanaman', () => {
+  const p = PROJECTS.find((q) => q.id === 'penyiram-tanaman')!;
+  const run = (moisture: number) => {
+    const m = new Machine(p.parts.map((q) => (q.id === 'tanah' ? { ...q, props: { moisture } } : q)), p.code, p.board);
+    m.step(1500);
+    return m.solution().parts.get('pompa')?.v ?? 0;
+  };
+  it('pompa menyala saat tanah kering dan mati saat basah', () => {
+    expect(run(0.2)).toBeGreaterThan(5);
+    expect(run(0.9)).toBeLessThan(0.5);
+  });
 });

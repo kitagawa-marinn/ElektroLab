@@ -247,7 +247,7 @@ function Palette({ inspect }: { inspect: boolean }) {
 export type Panels = { lesson: boolean; code: boolean };
 
 /** tombol di ujung bilah atas untuk membuka atau menutup panel samping (hanya di komputer) */
-function PanelToggle({ side, open, onClick }: { side: 'lesson' | 'code'; open: boolean; onClick: () => void }) {
+export function PanelToggle({ side, open, onClick }: { side: 'lesson' | 'code'; open: boolean; onClick: () => void }) {
   const name = side === 'lesson' ? 'Misi' : 'Kode';
   const arrow = (side === 'lesson') === open ? '‹' : '›';
   const title = `${open ? 'Sembunyikan' : 'Tampilkan'} panel ${name}`;

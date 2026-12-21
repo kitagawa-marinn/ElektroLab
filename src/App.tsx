@@ -8,6 +8,7 @@ import { CodePanel } from './ui/CodePanel';
 import { LessonPanel } from './ui/LessonPanel';
 import { ProjectPanel } from './ui/ProjectPanel';
 import { Projects } from './ui/Projects';
+import { ProjectStage } from './ui/ProjectStage';
 import { useBuzzerSound, useClock, useNarrow } from './ui/useSimulation';
 import { SelectedPart, Workbench, type Panels } from './ui/Workbench';
 
@@ -68,9 +69,9 @@ export function App() {
       {page === 'catalog' ? <Catalog /> : page === 'projects' ? <Projects openLab={() => { setPane('bench'); setPage('lab'); }} /> : page === 'class' ? <ClassPage openLab={() => { setPane('bench'); setPage('lab'); }} /> : (
         <main className="lab" data-pane={pane} data-lesson={panels.lesson ? 'on' : 'off'} data-code={panels.code ? 'on' : 'off'}>
           {isProjectId(lessonId) ? <ProjectPanel showProjects={() => setPage('projects')} openMission={() => openLesson('led')} /> : <LessonPanel />}
-          <Workbench narrow={narrow} panels={panels} togglePanel={togglePanel} />
+          {isProjectId(lessonId) ? <ProjectStage panels={panels} togglePanel={togglePanel} /> : <Workbench narrow={narrow} panels={panels} togglePanel={togglePanel} />}
           <div className="side">
-            {!narrow && <SelectedPart />}
+            {!narrow && !isProjectId(lessonId) && <SelectedPart />}
             <CodePanel />
           </div>
           <nav className="pane-switch" aria-label="Panel">
