@@ -326,7 +326,7 @@ export function Lcd3D({ id, at = [0, 0, 0], rot = [0, 0, 0] }: { id: string; at?
     <group position={at} rotation={rot}>
       <Box size={[8, 3.6, 0.3]} color="#1d7a46" />
       <Box size={[7.2, 2.6, 0.5]} at={[0, 0.1, 0.35]} color="#14181d" />
-      <group position={[0, 0.1, 0.35]} scale={[0.19, 0.19, 0.19]}><Display kind="lcd" screen={screen} powered={running} size={[28, 7.5]} /></group>
+      <group position={[0, 0.1, 0.62]} scale={[0.22, 0.22, 0.22]}><Display kind="lcd" screen={screen} powered={running} size={[30, 8]} /></group>
     </group>
   );
 }
@@ -338,7 +338,7 @@ export function Oled3D({ id, at = [0, 0, 0], rot = [0, 0, 0] }: { id: string; at
     <group position={at} rotation={rot}>
       <Box size={[4.4, 3.4, 0.25]} color="#1b3d8f" />
       <Box size={[3.6, 2.0, 0.3]} at={[0, 0.2, 0.2]} color="#05080c" />
-      <group position={[0, 0.2, 0.2]} scale={[0.09, 0.09, 0.09]}><Display kind="oled" screen={screen} powered={running} size={[36, 18]} /></group>
+      <group position={[0, 0.2, 0.42]} scale={[0.09, 0.09, 0.09]}><Display kind="oled" screen={screen} powered={running} size={[36, 18]} /></group>
     </group>
   );
 }
