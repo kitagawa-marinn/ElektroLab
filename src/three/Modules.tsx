@@ -7,6 +7,7 @@ import { MODULE_PINS, type Part, type PartType } from '../sim/types';
 import { drawScreen, screenSize, textKey } from '../ui/drawScreen';
 import { Label } from './labels';
 import { Blk, Cy, PcbBlk } from './shapes';
+import { useLite } from './quality';
 import { legs, Tube } from './Parts';
 
 type V3 = [number, number, number];
@@ -103,6 +104,7 @@ export function ModuleBody({ faded, ...props }: ModuleProps & { faded?: boolean 
 }
 
 function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, channels, burned, engaged, onToggle }: ModuleProps) {
+  const lite = useLite();
   const [x, , z] = mid;
   const names = MODULE_PINS[part.type]!;
   const pins = points.map((q, i) => (
@@ -157,7 +159,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
               transparent opacity={0.6 + glow * 0.4} roughness={0.15} toneMapped={false} />
           </mesh>
         ))}
-        {glow > 0.02 && <pointLight position={[x, 4.4, z]} color={mix} intensity={glow * 30} distance={12} />}
+        {glow > 0.02 && !lite && <pointLight position={[x, 4.4, z]} color={mix} intensity={glow * 30} distance={12} />}
       </>
     );
   }

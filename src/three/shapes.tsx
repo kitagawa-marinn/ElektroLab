@@ -1,6 +1,7 @@
 // Bentuk dasar bersudut halus (bevel) dengan bahan realistis, dipakai semua model komponen.
-import { RoundedBox } from '@react-three/drei';
+import { boxGeo } from './geometry';
 import { Metal, Pcb, Plastic } from './materials';
+import { useLite } from './quality';
 
 export type V3 = [number, number, number];
 interface Look { color: string; metal?: number; rough?: number; opacity?: number; emissive?: string; glow?: number }
@@ -13,18 +14,19 @@ const Surface = ({ color, metal = 0, rough, opacity, emissive, glow }: Look) => 
 export function Blk({ at, size, rot, r, shadow = true, ...look }: { at: V3; size: V3; rot?: V3; r?: number; shadow?: boolean } & Look) {
   const radius = r ?? Math.min(0.12, Math.min(...size) / 2.6);
   return (
-    <RoundedBox args={size} radius={radius} smoothness={3} creaseAngle={0.4} position={at} rotation={rot} castShadow={shadow} receiveShadow>
+    <mesh geometry={boxGeo(...size, radius)} position={at} rotation={rot} castShadow={shadow} receiveShadow>
       <Surface {...look} />
-    </RoundedBox>
+    </mesh>
   );
 }
 
 /** silinder; `axis` menentukan arah porosnya */
 export function Cy({ at, r, h, rTop, axis = 'y', seg = 32, shadow = true, ...look }: { at: V3; r: number; h: number; rTop?: number; axis?: 'x' | 'y' | 'z'; seg?: number; shadow?: boolean } & Look) {
   const rot: V3 = axis === 'x' ? [0, 0, Math.PI / 2] : axis === 'z' ? [Math.PI / 2, 0, 0] : [0, 0, 0];
+  const sides = useLite() ? Math.min(seg, r < 0.4 ? 8 : 18) : seg;
   return (
     <mesh position={at} rotation={rot} castShadow={shadow} receiveShadow>
-      <cylinderGeometry args={[rTop ?? r, r, h, seg]} />
+      <cylinderGeometry args={[rTop ?? r, r, h, sides]} />
       <Surface {...look} />
     </mesh>
   );
@@ -39,8 +41,8 @@ const lighten = (hex: string, k: number) => {
 /** papan sirkuit modul: warna solder mask dengan jalur tembaga samar */
 export function PcbBlk({ at, size, rot, color }: { at: V3; size: V3; rot?: V3; color: string }) {
   return (
-    <RoundedBox args={size} radius={Math.min(0.12, Math.min(...size) / 2.6)} smoothness={3} position={at} rotation={rot} castShadow receiveShadow>
+    <mesh geometry={boxGeo(...size, Math.min(0.12, Math.min(...size) / 2.6))} position={at} rotation={rot} castShadow receiveShadow>
       <Pcb color={color} trace={lighten(color, 0.32)} />
-    </RoundedBox>
+    </mesh>
   );
 }

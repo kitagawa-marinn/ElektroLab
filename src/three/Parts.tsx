@@ -10,6 +10,7 @@ import { Fadeable, ModuleBody, moduleTop } from './Modules';
 import { Label } from './labels';
 import { Metal, Plastic } from './materials';
 import { Blk, Cy } from './shapes';
+import { useLite } from './quality';
 
 type V3 = [number, number, number];
 export const LED_HEX: Record<LedColor, string> = { merah: '#ff3b30', kuning: '#ffc400', hijau: '#22e05a', biru: '#2f8bff' };
@@ -92,6 +93,7 @@ export interface PartViewProps {
 }
 
 export function PartView({ part, current = 0, voltage = 0, burned, powered, angle, screen, selected, positions, faded, onPick, onPress, board, channels, engaged, slot = 0 }: PartViewProps) {
+  const lite = useLite();
   const p = positions ?? part.pins.map((id) => pinPosition(id, board));
   const [a, b] = p;
   const last = p[p.length - 1];
@@ -162,7 +164,7 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
           ))}
           {glow > 0.02 && (
             <>
-              <pointLight position={[0, 1.6, 0]} color={color} intensity={glow * 30} distance={12} />
+              {!lite && <pointLight position={[0, 1.6, 0]} color={color} intensity={glow * 30} distance={12} />}
               <mesh position={[0, 1, 0]} raycast={() => null}>
                 <sphereGeometry args={[1.5, 24, 16]} />
                 <meshBasicMaterial color={color} transparent opacity={glow * 0.22} depthWrite={false} toneMapped={false} />

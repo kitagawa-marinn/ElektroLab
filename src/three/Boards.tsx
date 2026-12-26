@@ -1,12 +1,14 @@
-import { RoundedBox } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { InstancedMesh, Object3D } from 'three';
 import { allHoles, boardPins, COLS, colX, pinPosition, RAIL_Z, ROW_Z, stripKey } from '../sim/board';
 import { BOARDS, type ArdPin, type BoardId } from '../sim/boards';
 import { useBoard, useStore } from '../store';
+import { Baked } from './Baked';
+import { boxGeo } from './geometry';
 import { Label } from './labels';
-import { Pcb, grainTex } from './materials';
+import { Pcb, Plastic } from './materials';
+import { useLite } from './quality';
 import { Blk, Cy } from './shapes';
 
 const HOLES = allHoles();
@@ -35,9 +37,9 @@ export function Breadboard() {
   const at = (e: ThreeEvent<PointerEvent | MouseEvent>) => HOLES[e.instanceId!];
   return (
     <group>
-      <RoundedBox args={[COLS + 2.4, 1.6, 20.2]} radius={0.35} smoothness={4} position={[0, -0.8, 0]} receiveShadow castShadow>
-        <meshPhysicalMaterial color="#ece8dc" roughness={0.5} clearcoat={0.3} clearcoatRoughness={0.4} bumpMap={grainTex()} bumpScale={0.1} />
-      </RoundedBox>
+      <mesh geometry={boxGeo(COLS + 2.4, 1.6, 20.2, 0.35)} position={[0, -0.8, 0]} receiveShadow castShadow>
+        <Plastic color="#ece8dc" rough={0.5} />
+      </mesh>
       {/* alur tengah pemisah dua sisi breadboard */}
       <mesh position={[0, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[COLS + 1, 1.0]} />
@@ -135,7 +137,13 @@ function ArdSocket({ name, label, x, z, usable, center }: ArdPin & { center: num
   const front = z > center;
   return (
     <group position={[x, 0, z - center]}>
-      <Blk at={[0, 0.2, 0]} size={[1.14, 0.8, 1.1]} r={0.06} color={over ? '#4a555f' : '#16191d'} rough={0.55} shadow={false} />
+      <Blk at={[0, 0.2, 0]} size={[1.14, 0.8, 1.1]} r={0.06} color="#16191d" rough={0.55} shadow={false} />
+      {over && (
+        <mesh position={[0, 0.63, 0]} userData={{ live: true }} raycast={() => null}>
+          <boxGeometry args={[1.16, 0.04, 1.12]} />
+          <meshBasicMaterial color="#8fa0ae" transparent opacity={0.55} />
+        </mesh>
+      )}
       <mesh position={[0, 0.605, 0]}>
         <boxGeometry args={[0.5, 0.02, 0.5]} />
         <meshStandardMaterial color="#05070a" />
@@ -162,15 +170,16 @@ function ArdSocket({ name, label, x, z, usable, center }: ArdPin & { center: num
 
 /** lampu indikator di papan: L (pin LED_BUILTIN) dan ON */
 function BoardLeds({ x, z, led, powered }: { x: number; z: number; led: number; powered: boolean }) {
+  const lite = useLite();
   return (
     <>
       {([['L', 0, led, '#ffb020'], ['ON', 2, powered ? 1 : 0, '#38e06a']] as const).map(([name, dx, level, color]) => (
         <group key={name} position={[x + dx, 0, z]}>
-          <mesh position={[0, 0.14, 0]}>
+          <mesh position={[0, 0.14, 0]} userData={{ live: true }}>
             <boxGeometry args={[0.9, 0.28, 0.5]} />
             <meshStandardMaterial color={level ? color : '#c8c4a8'} emissive={color} emissiveIntensity={level * 2.5} roughness={0.35} toneMapped={false} />
           </mesh>
-          {level > 0 && <pointLight position={[0, 0.8, 0]} color={color} intensity={2.2} distance={5} />}
+          {level > 0 && !lite && <pointLight position={[0, 0.8, 0]} color={color} intensity={2.2} distance={5} />}
           <Label text={name} position={[0, 0.03, 0.9]} size={0.7} color="#ffffff" />
         </group>
       ))}
@@ -328,14 +337,18 @@ function EspParts({ x }: { x: number }) {
 export function ArduinoModel({ board = 'uno', led13 = 0, powered = false }: { board?: BoardId; led13?: number; powered?: boolean }) {
   const spec = BOARDS[board];
   const { x, z, w, d } = spec.body;
+  const lite = useLite();
   return (
     <group position={[0, 0, z]}>
-      <RoundedBox args={[w, 0.6, d]} radius={0.25} smoothness={3} position={[x, -0.3, 0]} receiveShadow castShadow>
+      {/* digabung ulang bila papan atau tingkat grafis berganti */}
+      <Baked key={`${board}${lite}`}>
+      <mesh geometry={boxGeo(w, 0.6, d, 0.25)} position={[x, -0.3, 0]} receiveShadow castShadow>
         {board === 'uno' ? <Pcb color="#04646e" trace="#2c9aa4" /> : board === 'nano' ? <Pcb color="#154c9a" trace="#4f86d4" /> : <Pcb color="#15181d" trace="#3b434e" rough={0.4} />}
-      </RoundedBox>
+      </mesh>
       {board === 'uno' ? <UnoParts x={x} /> : board === 'nano' ? <NanoParts x={x} /> : <EspParts x={x} />}
       <BoardLeds x={board === 'uno' ? x - 6.2 : board === 'nano' ? x - 7 : x - 5.4} z={board === 'uno' ? -5 : 1} led={led13} powered={powered} />
       {spec.pins.map((pin) => <ArdSocket key={pin.name} {...pin} center={z} />)}
+      </Baked>
     </group>
   );
 }

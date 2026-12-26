@@ -1,6 +1,7 @@
 // Bahan dan pencahayaan realistis. Semua tekstur dibuat dengan kanvas, tanpa mengunduh apa pun.
 import { Environment, Lightformer } from '@react-three/drei';
 import { CanvasTexture, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
+import { useLite } from './quality';
 
 const cache = new Map<string, CanvasTexture>();
 
@@ -26,6 +27,13 @@ function make(key: string, w: number, h: number, draw: (g: CanvasRenderingContex
   if (srgb) t.colorSpace = SRGBColorSpace;
   cache.set(key, t);
   return t;
+}
+
+/** alas polos di bawah semua benda (meja / lantai) */
+export function Floor({ color, rough, bump }: { color: string; rough: number; bump: number }) {
+  return useLite()
+    ? <meshLambertMaterial key="ringan" color={color} />
+    : <meshStandardMaterial key="halus" color={color} roughness={rough} bumpMap={grainTex()} bumpScale={bump} />;
 }
 
 /** butiran halus untuk plastik dan karet */
@@ -88,28 +96,36 @@ const common = ({ opacity = 1, emissive, glow = 0, side }: M) => ({
 });
 
 /** plastik berlapis bening (casing, tombol, kabel) */
-export const Plastic = (m: M) => (
-  <meshPhysicalMaterial color={m.color} roughness={m.rough ?? 0.42} clearcoat={0.4} clearcoatRoughness={0.3}
-    bumpMap={grainTex()} bumpScale={0.15} envMapIntensity={0.9} {...common(m)} />
-);
+export function Plastic(m: M) {
+  return useLite()
+    ? <meshStandardMaterial key="ringan" color={m.color} roughness={m.rough ?? 0.42} envMapIntensity={1} {...common(m)} />
+    : <meshPhysicalMaterial key="halus" color={m.color} roughness={m.rough ?? 0.42} clearcoat={0.4} clearcoatRoughness={0.3}
+        bumpMap={grainTex()} bumpScale={0.15} envMapIntensity={0.9} {...common(m)} />;
+}
 /** logam: kaki, selubung, konektor */
-export const Metal = (m: M & { metal?: number }) => (
-  <meshPhysicalMaterial color={m.color} metalness={m.metal ?? 0.9} roughness={m.rough ?? 0.28}
-    roughnessMap={brushedTex()} envMapIntensity={1.6} {...common(m)} />
-);
+export function Metal(m: M & { metal?: number }) {
+  return useLite()
+    ? <meshStandardMaterial key="ringan" color={m.color} metalness={m.metal ?? 0.9} roughness={(m.rough ?? 0.28) * 0.8} envMapIntensity={1.5} {...common(m)} />
+    : <meshPhysicalMaterial key="halus" color={m.color} metalness={m.metal ?? 0.9} roughness={m.rough ?? 0.28}
+        roughnessMap={brushedTex()} envMapIntensity={1.6} {...common(m)} />;
+}
 /** solder mask papan sirkuit */
-export const Pcb = ({ color = '#0b6b55', trace = '#3fae8f', rough = 0.38 }: { color?: string; trace?: string; rough?: number }) => (
-  <meshPhysicalMaterial map={pcbTex(color, trace)} roughness={rough} clearcoat={0.5} clearcoatRoughness={0.22} envMapIntensity={0.9} />
-);
+export function Pcb({ color = '#0b6b55', trace = '#3fae8f', rough = 0.38 }: { color?: string; trace?: string; rough?: number }) {
+  return useLite()
+    ? <meshStandardMaterial key="ringan" map={pcbTex(color, trace)} roughness={rough} />
+    : <meshPhysicalMaterial key="halus" map={pcbTex(color, trace)} roughness={rough} clearcoat={0.5} clearcoatRoughness={0.22} envMapIntensity={0.9} />;
+}
 /** kayu */
-export const Wood = ({ tint = '#ffffff', rough = 0.65 }: { tint?: string; rough?: number }) => (
-  <meshStandardMaterial map={woodTex()} color={tint} roughness={rough} bumpMap={woodTex()} bumpScale={0.4} />
-);
+export function Wood({ tint = '#ffffff', rough = 0.65 }: { tint?: string; rough?: number }) {
+  const lite = useLite();
+  return <meshStandardMaterial key={lite ? 'ringan' : 'halus'} map={woodTex()} color={tint} roughness={rough} bumpMap={lite ? null : woodTex()} bumpScale={0.4} />;
+}
 
 /** Studio foto: tiga softbox memberi pantulan alami pada plastik dan logam. */
 export function Studio({ intensity = 1 }: { intensity?: number }) {
+  const lite = useLite();
   return (
-    <Environment resolution={256} frames={1} environmentIntensity={intensity}>
+    <Environment resolution={lite ? 64 : 256} frames={1} environmentIntensity={intensity}>
       <color attach="background" args={['#1b222b']} />
       <Lightformer form="rect" intensity={3.2} position={[0, 9, 0]} rotation-x={Math.PI / 2} scale={[16, 16, 1]} color="#fff6ea" />
       <Lightformer form="rect" intensity={2.2} position={[-9, 4, 5]} rotation-y={Math.PI / 2} scale={[12, 6, 1]} color="#ffffff" />

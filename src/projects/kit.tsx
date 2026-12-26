@@ -1,5 +1,4 @@
 // Perkakas adegan 3D projek. Satuan: 1 = 1 cm. Sumbu y ke atas, +z menghadap kamera.
-import { RoundedBox } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { Box3, BoxGeometry, EdgesGeometry, MathUtils, Vector3, type Group, type LineSegments } from 'three';
@@ -7,7 +6,9 @@ import { BOARDS, type BoardId } from '../sim/boards.js';
 import type { PartProps } from '../sim/types.js';
 import { useStore } from '../store.js';
 import { ArduinoModel } from '../three/Boards.js';
-import { Metal, Plastic, Wood, grainTex } from '../three/materials.js';
+import { boxGeo } from '../three/geometry.js';
+import { Floor, Metal, Plastic, Wood } from '../three/materials.js';
+import { useLite } from '../three/quality.js';
 import { Blk, PcbBlk } from '../three/shapes.js';
 import { Display, } from '../three/Modules.js';
 import { Tube } from '../three/Parts.js';
@@ -62,20 +63,27 @@ function Appear({ at, focus, children }: { at: V3; focus: boolean; children: Rea
 /* ---------- bentuk dasar ---------- */
 interface Look { color: string; rough?: number; metal?: number; opacity?: number; emissive?: string; glow?: number }
 /** logam bila `metal` > 0,4, selain itu plastik berlapis bening */
-const Mat = (look: Look) => (look.opacity ?? 1) < 1 && (look.metal ?? 0) <= 0.4
-  ? <meshPhysicalMaterial color={look.color} transparent opacity={look.opacity} depthWrite={false} roughness={look.rough ?? 0.08} clearcoat={1} clearcoatRoughness={0.05}
+function Mat(look: Look) {
+  const lite = useLite();
+  const glass = (look.opacity ?? 1) < 1 && (look.metal ?? 0) <= 0.4;
+  return glass && lite
+    ? <meshStandardMaterial color={look.color} transparent opacity={look.opacity} depthWrite={false} roughness={look.rough ?? 0.1}
+        emissive={look.emissive ?? '#000000'} emissiveIntensity={look.glow ?? 0} toneMapped={!look.emissive} />
+    : glass ? <meshPhysicalMaterial color={look.color} transparent opacity={look.opacity} depthWrite={false} roughness={look.rough ?? 0.08} clearcoat={1} clearcoatRoughness={0.05}
       envMapIntensity={1.6} emissive={look.emissive ?? '#000000'} emissiveIntensity={look.glow ?? 0} toneMapped={!look.emissive} />
   : (look.metal ?? 0) > 0.4
     ? <Metal color={look.color} rough={look.rough ?? 0.3} metal={look.metal} opacity={look.opacity} emissive={look.emissive} glow={look.glow} />
     : <Plastic color={look.color} rough={look.rough ?? 0.5} opacity={look.opacity} emissive={look.emissive} glow={look.glow} />;
+}
 interface Place { at?: V3; rot?: V3 }
 
 export function Box({ size, at = [0, 0, 0], rot = [0, 0, 0], ...look }: { size: V3 } & Place & Look) {
   const radius = Math.min(0.14, Math.min(...size) / 2.6);
-  return <RoundedBox args={size} radius={radius} smoothness={3} creaseAngle={0.4} position={at} rotation={rot} castShadow receiveShadow><Mat {...look} /></RoundedBox>;
+  return <mesh geometry={boxGeo(...size, radius)} position={at} rotation={rot} castShadow receiveShadow><Mat {...look} /></mesh>;
 }
 export function Cyl({ r, h, rTop, at = [0, 0, 0], rot = [0, 0, 0], seg = 28, ...look }: { r: number; h: number; rTop?: number; seg?: number } & Place & Look) {
-  return <mesh position={at} rotation={rot} castShadow receiveShadow><cylinderGeometry args={[rTop ?? r, r, h, seg + 8]} /><Mat {...look} /></mesh>;
+  const sides = useLite() ? Math.min(seg, r < 0.4 ? 8 : 20) : seg + 8;
+  return <mesh position={at} rotation={rot} castShadow receiveShadow><cylinderGeometry args={[rTop ?? r, r, h, sides]} /><Mat {...look} /></mesh>;
 }
 export function Ball({ r, at = [0, 0, 0], scale = [1, 1, 1], ...look }: { r: number; scale?: V3 } & Place & Look) {
   return <mesh position={at} scale={scale} castShadow><sphereGeometry args={[r, 32, 20]} /><Mat {...look} /></mesh>;
@@ -137,7 +145,7 @@ export function Table({ size = 400 }: { size?: number }) {
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow>
         <planeGeometry args={[size, size]} />
-        <meshPhysicalMaterial color="#d6ccb9" roughness={0.82} bumpMap={grainTex()} bumpScale={0.3} />
+        <Floor color="#d6ccb9" rough={0.82} bump={0.3} />
       </mesh>
     </>
   );
@@ -145,9 +153,9 @@ export function Table({ size = 400 }: { size?: number }) {
 /** papan dasar dari kayu; permukaan atasnya di y = tebal */
 export function Plank({ w, d, t = 1.2, at = [0, 0, 0] }: { w: number; d: number; t?: number; at?: V3 }) {
   return (
-    <RoundedBox args={[w, t, d]} radius={0.18} smoothness={3} position={[at[0], at[1] + t / 2, at[2]]} castShadow receiveShadow>
+    <mesh geometry={boxGeo(w, t, d, 0.18)} position={[at[0], at[1] + t / 2, at[2]]} castShadow receiveShadow>
       <Wood tint="#d2a877" />
-    </RoundedBox>
+    </mesh>
   );
 }
 
@@ -280,6 +288,7 @@ export function Servo3D({ id, at = [0, 0, 0], rot = [0, 0, 0] }: { id: string; a
 
 /** LED 5 mm menyala sesuai arus rangkaian. */
 export function Led3D({ id, color, at = [0, 0, 0], size = 1 }: { id: string; color: string; at?: V3; size?: number }) {
+  const lite = useLite();
   const level = useLevel(id);
   return (
     <group position={at} scale={size}>
@@ -287,7 +296,7 @@ export function Led3D({ id, color, at = [0, 0, 0], size = 1 }: { id: string; col
       <Cyl r={0.34} h={0.6} at={[0, 0.35, 0]} color={color} opacity={0.62} emissive={color} glow={level * 3} />
       <Ball r={0.34} at={[0, 0.65, 0]} color={color} opacity={0.62} emissive={color} glow={level * 3} />
       <Box size={[0.06, 0.5, 0.2]} at={[-0.1, 0.35, 0]} color="#c7ccd0" metal={0.95} />
-      {level > 0.2 && <pointLight position={[0, 0.8, 0.3]} color={color} intensity={level * 14} distance={10} decay={2} />}
+      {level > 0.2 && !lite && <pointLight position={[0, 0.8, 0.3]} color={color} intensity={level * 14} distance={10} decay={2} />}
     </group>
   );
 }

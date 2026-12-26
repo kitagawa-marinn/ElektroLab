@@ -1,3 +1,4 @@
+import { useQuality } from './three/quality';
 import { useEffect, useState } from 'react';
 import { useAccount } from './account/account';
 import { useStore } from './store';
@@ -43,6 +44,8 @@ export function App() {
   const refresh = useAccount((s) => s.refresh);
   useEffect(() => { void refresh(); }, [refresh]);
   useClock();
+  const lite = useQuality((q) => q.lite);
+  const toggleQuality = useQuality((q) => q.toggle);
   const narrow = useNarrow();
   useBuzzerSound(muted);
   return (
@@ -59,6 +62,11 @@ export function App() {
           <button aria-current={page === 'class' ? 'page' : undefined} onClick={() => setPage('class')}>Kelas</button>
         </nav>
         {session && <span className="who">{session.name}</span>}
+        {page !== 'class' && (
+          <button className="quiet gfx" onClick={toggleQuality} title="Ringan cocok untuk HP; Halus untuk laptop atau komputer">
+            {lite ? 'Grafis: ringan' : 'Grafis: halus'}
+          </button>
+        )}
         {page === 'lab' && (
           <div className="actions">
             <button className="quiet" aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? 'Suara mati' : 'Suara nyala'}</button>

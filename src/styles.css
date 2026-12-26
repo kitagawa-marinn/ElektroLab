@@ -39,6 +39,8 @@ input[type='range'] { width: 100%; accent-color: var(--teal); }
 .topbar nav button[aria-current] { color: #fff; border-bottom-color: var(--signal); }
 .actions { margin-left: auto; display: flex; gap: 8px; }
 .topbar .quiet { background: none; color: #b9c8d3; border-color: #3a4d5c; }
+.topbar .gfx { margin-left: auto; font-size: 13px; white-space: nowrap; }
+.topbar .gfx + .actions { margin-left: 0; }
 .topbar .power { background: var(--signal); border-color: var(--signal); color: var(--ink); font: 600 17px var(--head); padding: 6px 22px; }
 .topbar .power.stop { background: #fff; border-color: #fff; color: var(--bad); }
 
@@ -232,6 +234,9 @@ abbr { text-decoration: none; }
   .topbar { gap: 10px; padding: 0 12px; }
   .topbar h1 { font-size: 0; }
   .topbar .quiet, .who { display: none; }
+  /* di HP tombol grafis hanya muat di halaman Projek dan Katalog */
+  .topbar .quiet.gfx:last-child { display: inline-block; padding: 3px 8px; }
+  .topbar .gfx + .actions { margin-left: auto; }
   .topbar nav { gap: 0; }
   .topbar nav button { padding: 6px 7px; }
   .topbar .power { padding: 6px 12px; }

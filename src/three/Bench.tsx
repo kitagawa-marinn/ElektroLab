@@ -4,8 +4,9 @@ import { useEffect, useRef, type ComponentRef } from 'react';
 import { BOARDS, type BoardId } from '../sim/boards';
 import { useBoard, useParts, useStore } from '../store';
 import { ArduinoModel, Breadboard, Highlights } from './Boards';
-import { Studio, grainTex } from './materials';
+import { Floor, Studio } from './materials';
 import { PartView } from './Parts';
+import { Throttle, canvasQuality, useLite } from './quality';
 
 const TILT = (36 * Math.PI) / 180;
 const TARGET_X = -0.3;
@@ -92,6 +93,7 @@ export function Bench() {
   const led13 = useStore((s) => s.live.led13);
   const running = useStore((s) => s.running);
   const board = useBoard();
+  const lite = useLite();
   useEffect(() => {
     const up = () => useStore.getState().releaseButtons();
     window.addEventListener('pointerup', up);
@@ -99,15 +101,16 @@ export function Bench() {
     return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
   }, []);
   return (
-    <Canvas shadows dpr={[1, 2]} camera={{ fov: 35, position: [0, 60, 35], near: 1, far: 600 }}>
+    <Canvas key={String(lite)} {...canvasQuality(lite)} camera={{ fov: 35, position: [0, 60, 35], near: 1, far: 600 }}>
+      <Throttle fps={running ? 30 : 12} />
       <color attach="background" args={['#1f3a52']} />
       <Studio intensity={0.9} />
       <hemisphereLight args={['#dfeeff', '#2a3f52', 0.35]} />
-      <directionalLight position={[14, 40, 10]} intensity={1.7} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-radius={4}
+      <directionalLight position={[14, 40, 10]} intensity={1.7} castShadow shadow-mapSize={lite ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-radius={4}
         shadow-camera-left={-35} shadow-camera-right={35} shadow-camera-top={45} shadow-camera-bottom={-30} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.65, 0]} receiveShadow>
         <planeGeometry args={[600, 600]} />
-        <meshPhysicalMaterial color="#25323d" roughness={0.78} bumpMap={grainTex()} bumpScale={0.25} clearcoat={0.15} />
+        <Floor color="#25323d" rough={0.78} bump={0.25} />
       </mesh>
       <gridHelper args={[240, 48, '#3d5568', '#2f4556']} position={[0, -1.6, 0]} />
       <Breadboard />

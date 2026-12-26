@@ -8,6 +8,7 @@ import { SCENES } from '../projects/scenes';
 import { useStore } from '../store';
 import { Bench } from '../three/Bench';
 import { Studio } from '../three/materials';
+import { Throttle, canvasQuality, useLite } from '../three/quality';
 import { PanelToggle, type Panels } from './Workbench';
 
 function Slider({ input }: { input: Input }) {
@@ -44,6 +45,7 @@ function Rig({ view }: { view: { pos: [number, number, number]; target: [number,
 
 /** Panggung 3D projek: dunia nyata (rakitan sungguhan) atau skema breadboard-nya. */
 export function ProjectStage({ panels, togglePanel }: { panels: Panels; togglePanel: (key: keyof Panels) => void }) {
+  const lite = useLite();
   const lessonId = useStore((s) => s.lessonId);
   const step = useStore((s) => s.projectStep);
   const running = useStore((s) => s.running);
@@ -72,11 +74,12 @@ export function ProjectStage({ panels, togglePanel }: { panels: Panels; togglePa
         </div>
         <div className="stage pstage">
           {mode === 'skema' ? <Bench /> : (
-            <Canvas key={project.id} shadows dpr={[1, 2]} camera={{ fov: 38, position: project.view.pos, near: 1, far: 800 }}>
+            <Canvas key={`${project.id}${lite}`} {...canvasQuality(lite)} camera={{ fov: 38, position: project.view.pos, near: 1, far: 800 }}>
+              <Throttle />
               <color attach="background" args={['#cfdbe3']} />
               <Studio intensity={0.6} />
               <hemisphereLight args={['#ffffff', '#b9ad98', 0.25]} />
-              <directionalLight position={[40, 70, 30]} intensity={1.35} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.04} shadow-radius={4}
+              <directionalLight position={[40, 70, 30]} intensity={1.35} castShadow shadow-mapSize={lite ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.04} shadow-radius={4}
                 shadow-camera-left={-60} shadow-camera-right={60} shadow-camera-top={60} shadow-camera-bottom={-60} />
               <Rig view={project.view} />
               <Table />

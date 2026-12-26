@@ -6,6 +6,7 @@ import { BOARDS, type BoardId } from '../sim/boards';
 import type { Part, PartType } from '../sim/types';
 import { ArduinoModel, Breadboard } from '../three/Boards';
 import { Studio } from '../three/materials';
+import { Throttle, canvasQuality, useLite } from '../three/quality';
 import { bandColors, PartView } from '../three/Parts';
 
 interface Item {
@@ -139,6 +140,7 @@ function ColorCode() {
 
 export function Catalog() {
   const [id, setId] = useState('led');
+  const lite = useLite();
   const item = ITEMS.find((i) => i.id === id)!;
   const boardId: BoardId | null = id === 'arduino' ? 'uno' : id === 'nano' || id === 'esp32' ? id : null;
   const view = id === 'arduino' ? { pos: [0, 30, 26], min: 12, y: 0 } : id === 'nano' || id === 'esp32' ? { pos: [0, 28, 26], min: 10, y: 0 }
@@ -152,7 +154,8 @@ export function Catalog() {
         {ITEMS.map((i) => <button key={i.id} aria-pressed={i.id === id} onClick={() => setId(i.id)}>{i.name}</button>)}
       </nav>
       <div className="viewer" aria-label={`Model 3D ${item.name}. Seret untuk memutar.`}>
-        <Canvas key={id} dpr={[1, 2]} camera={{ fov: 38, position: view.pos as [number, number, number] }}>
+        <Canvas key={`${id}${lite}`} {...canvasQuality(lite, false)} camera={{ fov: 38, position: view.pos as [number, number, number] }}>
+          <Throttle />
           <color attach="background" args={['#1f3a52']} />
           <Studio intensity={1.1} />
           <hemisphereLight args={['#dfeeff', '#2a3f52', 0.4]} />
