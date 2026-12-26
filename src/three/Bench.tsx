@@ -4,6 +4,7 @@ import { useEffect, useRef, type ComponentRef } from 'react';
 import { BOARDS, type BoardId } from '../sim/boards';
 import { useBoard, useParts, useStore } from '../store';
 import { ArduinoModel, Breadboard, Highlights } from './Boards';
+import { Studio, grainTex } from './materials';
 import { PartView } from './Parts';
 
 const TILT = (36 * Math.PI) / 180;
@@ -99,15 +100,16 @@ export function Bench() {
   }, []);
   return (
     <Canvas shadows dpr={[1, 2]} camera={{ fov: 35, position: [0, 60, 35], near: 1, far: 600 }}>
-      <color attach="background" args={['#285a86']} />
-      <hemisphereLight args={['#ffffff', '#33516b', 1.15]} />
-      <directionalLight position={[14, 40, 10]} intensity={1.5} castShadow shadow-mapSize={[2048, 2048]}
+      <color attach="background" args={['#1f3a52']} />
+      <Studio intensity={0.9} />
+      <hemisphereLight args={['#dfeeff', '#2a3f52', 0.35]} />
+      <directionalLight position={[14, 40, 10]} intensity={1.7} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-radius={4}
         shadow-camera-left={-35} shadow-camera-right={35} shadow-camera-top={45} shadow-camera-bottom={-30} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.65, 0]} receiveShadow>
         <planeGeometry args={[600, 600]} />
-        <meshStandardMaterial color="#2f6595" roughness={0.95} />
+        <meshPhysicalMaterial color="#25323d" roughness={0.78} bumpMap={grainTex()} bumpScale={0.25} clearcoat={0.15} />
       </mesh>
-      <gridHelper args={[240, 48, '#4d81ad', '#3b709e']} position={[0, -1.6, 0]} />
+      <gridHelper args={[240, 48, '#3d5568', '#2f4556']} position={[0, -1.6, 0]} />
       <Breadboard />
       <ArduinoModel key={board} board={board} led13={led13} powered={running} />
       <Circuit />

@@ -6,6 +6,8 @@ import { allHoles, boardPins, COLS, colX, pinPosition, RAIL_Z, ROW_Z, stripKey }
 import { BOARDS, type ArdPin, type BoardId } from '../sim/boards';
 import { useBoard, useStore } from '../store';
 import { Label } from './labels';
+import { Pcb, grainTex } from './materials';
+import { Blk, Cy } from './shapes';
 
 const HOLES = allHoles();
 
@@ -28,17 +30,25 @@ function useInstances(ids: string[], y: number) {
 
 export function Breadboard() {
   const sockets = useInstances(HOLES, 0.012);
+  const contacts = useInstances(HOLES, 0.026);
   const hits = useInstances(HOLES, 0.05);
   const at = (e: ThreeEvent<PointerEvent | MouseEvent>) => HOLES[e.instanceId!];
   return (
     <group>
-      <RoundedBox args={[COLS + 2.4, 1.6, 20.2]} radius={0.3} position={[0, -0.8, 0]} receiveShadow>
-        <meshStandardMaterial color="#eef0ea" roughness={0.65} />
+      <RoundedBox args={[COLS + 2.4, 1.6, 20.2]} radius={0.35} smoothness={4} position={[0, -0.8, 0]} receiveShadow castShadow>
+        <meshPhysicalMaterial color="#ece8dc" roughness={0.5} clearcoat={0.3} clearcoatRoughness={0.4} bumpMap={grainTex()} bumpScale={0.1} />
       </RoundedBox>
-      <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[COLS + 1, 1.3]} />
-        <meshStandardMaterial color="#d3d8d0" />
+      {/* alur tengah pemisah dua sisi breadboard */}
+      <mesh position={[0, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[COLS + 1, 1.0]} />
+        <meshStandardMaterial color="#b9bdb4" roughness={0.9} />
       </mesh>
+      <mesh position={[0, 0.007, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[COLS + 1, 0.35]} />
+        <meshStandardMaterial color="#6f756f" roughness={0.9} />
+      </mesh>
+      {/* garis tepi di sekeliling area lubang */}
+      {[-6.15, 6.15].map((z) => <mesh key={z} position={[0, 0.005, z]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[COLS + 1, 0.06]} /><meshStandardMaterial color="#c9ccc2" /></mesh>)}
       {Object.entries(RAIL_Z).map(([rail, z]) => (
         <group key={rail}>
           <mesh position={[0, 0.008, z + (z < 0 ? (rail === 'tp' ? -0.6 : 0.6) : rail === 'bp' ? -0.6 : 0.6)]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -64,8 +74,12 @@ export function Breadboard() {
         </group>
       ))}
       <instancedMesh ref={sockets} args={[undefined, undefined, HOLES.length]} raycast={() => null}>
-        <boxGeometry args={[0.36, 0.02, 0.36]} />
-        <meshStandardMaterial color="#384149" />
+        <boxGeometry args={[0.42, 0.03, 0.42]} />
+        <meshStandardMaterial color="#1c2227" roughness={0.9} />
+      </instancedMesh>
+      <instancedMesh ref={contacts} args={[undefined, undefined, HOLES.length]} raycast={() => null}>
+        <boxGeometry args={[0.22, 0.02, 0.22]} />
+        <meshStandardMaterial color="#c8ccd0" metalness={0.95} roughness={0.25} />
       </instancedMesh>
       <instancedMesh
         ref={hits}
@@ -121,13 +135,14 @@ function ArdSocket({ name, label, x, z, usable, center }: ArdPin & { center: num
   const front = z > center;
   return (
     <group position={[x, 0, z - center]}>
-      <mesh position={[0, 0.2, 0]}>
-        <boxGeometry args={[1.14, 0.8, 1.1]} />
-        <meshStandardMaterial color={over ? '#4a555f' : '#15191d'} roughness={0.5} />
+      <Blk at={[0, 0.2, 0]} size={[1.14, 0.8, 1.1]} r={0.06} color={over ? '#4a555f' : '#16191d'} rough={0.55} shadow={false} />
+      <mesh position={[0, 0.605, 0]}>
+        <boxGeometry args={[0.5, 0.02, 0.5]} />
+        <meshStandardMaterial color="#05070a" />
       </mesh>
-      <mesh position={[0, 0.61, 0]}>
-        <boxGeometry args={[0.42, 0.02, 0.42]} />
-        <meshStandardMaterial color="#8d949a" metalness={0.6} />
+      <mesh position={[0, 0.62, 0]}>
+        <boxGeometry args={[0.3, 0.02, 0.3]} />
+        <meshStandardMaterial color="#d4b24a" metalness={1} roughness={0.25} />
       </mesh>
       <Label text={label} position={[0, 0.03, front ? -1.3 : 1.3]} size={label.length > 2 ? 0.62 : 0.8} color="#ffffff" />
       {usable && (
@@ -145,25 +160,17 @@ function ArdSocket({ name, label, x, z, usable, center }: ArdPin & { center: num
   );
 }
 
-function Block({ at, size, color, metal = 0 }: { at: [number, number, number]; size: [number, number, number]; color: string; metal?: number }) {
-  return (
-    <mesh position={at} castShadow>
-      <boxGeometry args={size} />
-      <meshStandardMaterial color={color} metalness={metal} roughness={metal ? 0.3 : 0.5} />
-    </mesh>
-  );
-}
-
 /** lampu indikator di papan: L (pin LED_BUILTIN) dan ON */
 function BoardLeds({ x, z, led, powered }: { x: number; z: number; led: number; powered: boolean }) {
   return (
     <>
       {([['L', 0, led, '#ffb020'], ['ON', 2, powered ? 1 : 0, '#38e06a']] as const).map(([name, dx, level, color]) => (
         <group key={name} position={[x + dx, 0, z]}>
-          <mesh position={[0, 0.15, 0]}>
-            <boxGeometry args={[0.9, 0.3, 0.55]} />
-            <meshStandardMaterial color={level ? color : '#9aa5a0'} emissive={color} emissiveIntensity={level * 2.5} toneMapped={false} />
+          <mesh position={[0, 0.14, 0]}>
+            <boxGeometry args={[0.9, 0.28, 0.5]} />
+            <meshStandardMaterial color={level ? color : '#c8c4a8'} emissive={color} emissiveIntensity={level * 2.5} roughness={0.35} toneMapped={false} />
           </mesh>
+          {level > 0 && <pointLight position={[0, 0.8, 0]} color={color} intensity={2.2} distance={5} />}
           <Label text={name} position={[0, 0.03, 0.9]} size={0.7} color="#ffffff" />
         </group>
       ))}
@@ -171,19 +178,96 @@ function BoardLeds({ x, z, led, powered }: { x: number; z: number; led: number; 
   );
 }
 
+/** komponen SMD kecil (resistor, kapasitor) */
+function Smd({ at, tan = true, rot = 0 }: { at: [number, number, number]; tan?: boolean; rot?: number }) {
+  return (
+    <group position={at} rotation={[0, rot, 0]}>
+      <Blk at={[0, 0.14, 0]} size={[0.7, 0.28, 0.4]} r={0.03} color={tan ? '#b69b6a' : '#17191c'} rough={0.55} shadow={false} />
+      {[-0.28, 0.28].map((dx) => <Blk key={dx} at={[dx, 0.14, 0]} size={[0.14, 0.3, 0.42]} r={0.02} color="#cfd3d6" metal={0.9} shadow={false} />)}
+    </group>
+  );
+}
+
+/** chip DIP: badan hitam bertuliskan, kaki logam di kedua sisi */
+function Dip({ at, pins, len, label }: { at: [number, number, number]; pins: number; len: number; label: string }) {
+  return (
+    <group position={at}>
+      <Blk at={[0, 0.45, 0]} size={[len, 0.9, 2.4]} r={0.08} color="#16181b" rough={0.45} />
+      <mesh position={[-len / 2 + 0.55, 0.91, -0.7]}><cylinderGeometry args={[0.16, 0.16, 0.02, 16]} /><meshStandardMaterial color="#2a2d31" /></mesh>
+      {Array.from({ length: pins }, (_, i) => [-1, 1].map((side) => (
+        <Blk key={`${i}${side}`} at={[-len / 2 + 0.55 + i * ((len - 1.1) / (pins - 1)), 0.2, side * 1.35]} size={[0.28, 0.2, 0.55]} r={0.03} color="#cfd3d6" metal={0.9} shadow={false} />
+      )))}
+      <Label text={label} position={[0.2, 0.93, 0]} size={0.62} color="#bfc4c9" />
+    </group>
+  );
+}
+
+function MountHole({ at }: { at: [number, number, number] }) {
+  return (
+    <group position={at} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh><ringGeometry args={[0.5, 0.95, 24]} /><meshStandardMaterial color="#d8d3c4" metalness={0.9} roughness={0.3} /></mesh>
+      <mesh position={[0, 0, -0.01]}><circleGeometry args={[0.5, 24]} /><meshBasicMaterial color="#0a0f14" /></mesh>
+    </group>
+  );
+}
+
+function PinHeader({ at, cols, rows = 2 }: { at: [number, number, number]; cols: number; rows?: number }) {
+  return (
+    <group position={at}>
+      <Blk at={[0, 0.4, 0]} size={[cols * 0.9 + 0.2, 0.8, rows * 0.9 + 0.2]} r={0.05} color="#17191c" shadow={false} />
+      {Array.from({ length: cols }, (_, c) => Array.from({ length: rows }, (_, r) => (
+        <Cy key={`${c}${r}`} at={[(c - (cols - 1) / 2) * 0.9, 1.05, (r - (rows - 1) / 2) * 0.9]} r={0.12} h={0.9} seg={8} color="#d4b24a" metal={1} rough={0.25} shadow={false} />
+      )))}
+    </group>
+  );
+}
+
 function UnoParts({ x }: { x: number }) {
   return (
     <>
-      {/* USB, colokan daya, mikrokontroler */}
-      <Block at={[x - 12.2, 1, -4.8]} size={[5, 2, 4.4]} color="#c3c8cc" metal={0.85} />
-      <Block at={[x - 11.8, 1, 5.6]} size={[4.6, 2, 3.4]} color="#191c1f" />
-      <Block at={[x + 4, 0.5, 2.6]} size={[11, 1, 2.8]} color="#1b1e21" />
-      {Array.from({ length: 14 }, (_, i) =>
-        [-1.6, 1.6].map((dz) => <Block key={`${i}${dz}`} at={[x - 0.9 + i * 0.75, 0.2, 2.6 + dz]} size={[0.3, 0.2, 0.55]} color="#cdd2d6" metal={0.8} />))}
-      <mesh position={[x - 7.5, 0.7, -7]}>
-        <cylinderGeometry args={[0.8, 0.8, 0.6, 20]} />
-        <meshStandardMaterial color="#c22a22" />
-      </mesh>
+      {/* colokan USB-B bersungkup logam */}
+      <group position={[x - 11.6, 0, -4.8]}>
+        <Blk at={[0, 1.2, 0]} size={[5.6, 2.4, 4.6]} r={0.1} color="#b9bec3" metal={0.9} rough={0.3} />
+        <Blk at={[-2.82, 1.2, 0]} size={[0.1, 1.7, 3.6]} r={0.03} color="#0a0c0e" shadow={false} />
+        <Blk at={[-2.8, 1.0, 0]} size={[0.1, 0.35, 3.0]} r={0.02} color="#2a2d31" shadow={false} />
+      </group>
+      {/* colokan daya DC */}
+      <group position={[x - 11.9, 0, 5.8]}>
+        <Blk at={[0, 1.1, 0]} size={[5.2, 2.2, 3.6]} r={0.12} color="#16181b" rough={0.5} />
+        <Cy at={[-2.62, 1.2, 0]} r={0.9} h={0.12} axis="x" color="#050607" />
+        <Cy at={[-2.55, 1.2, 0]} r={0.3} h={0.3} axis="x" color="#c8ccd0" metal={0.9} />
+      </group>
+      {/* regulator tegangan dan kapasitor elektrolit */}
+      <Blk at={[x - 6.2, 0.6, 5.6]} size={[2.2, 1.2, 1.4]} r={0.06} color="#16181b" />
+      <Blk at={[x - 6.2, 1.12, 5.6]} size={[2.1, 0.12, 1.2]} r={0.02} color="#bfc4c9" metal={0.9} shadow={false} />
+      {[x - 8.2, x - 6.2].map((cx) => (
+        <group key={cx} position={[cx, 0, 2.2]}>
+          <Cy at={[0, 0.8, 0]} r={0.95} h={1.6} color="#b9bec3" metal={0.85} rough={0.35} />
+          <Cy at={[0, 1.62, 0]} r={0.88} h={0.06} color="#aab0b6" metal={0.8} shadow={false} />
+          <Cy at={[0.3, 0.8, 0]} r={0.97} h={1.62} seg={12} color="#101215" shadow={false} />
+        </group>
+      ))}
+      {/* mikrokontroler ATmega328P dan chip USB */}
+      <Dip at={[x + 4.6, 0, 2.6]} pins={14} len={8.4} label="ATMEGA328P" />
+      <Blk at={[x - 3.6, 0.3, -4.2]} size={[2.6, 0.6, 2.6]} r={0.05} color="#16181b" />
+      {Array.from({ length: 8 }, (_, i) => [-1, 1].map((sd) => (
+        <group key={`${i}${sd}`}>
+          <Blk at={[x - 3.6 - 1.0 + i * 0.29, 0.14, -4.2 + sd * 1.42]} size={[0.15, 0.1, 0.4]} r={0.01} color="#cfd3d6" metal={0.9} shadow={false} />
+          <Blk at={[x - 3.6 + sd * 1.42, 0.14, -4.2 - 1.0 + i * 0.29]} size={[0.4, 0.1, 0.15]} r={0.01} color="#cfd3d6" metal={0.9} shadow={false} />
+        </group>
+      )))}
+      {/* kristal 16 MHz */}
+      <Blk at={[x - 3.4, 0.45, 0.4]} size={[3.2, 0.9, 1.4]} r={0.4} color="#c7ccd1" metal={0.9} rough={0.25} />
+      {/* tombol reset */}
+      <group position={[x - 7.6, 0, -7.1]}>
+        <Blk at={[0, 0.35, 0]} size={[2.1, 0.7, 2.1]} r={0.1} color="#bfc4c9" metal={0.85} />
+        <Cy at={[0, 0.9, 0]} r={0.62} h={0.5} color="#c22a22" rough={0.35} />
+      </group>
+      {/* header ICSP dan SMD */}
+      <PinHeader at={[x + 11.6, 0, 0.6]} cols={3} />
+      <PinHeader at={[x - 6.6, 0, -9]} cols={3} />
+      {[[-1, -2.5], [-1.9, -2.6], [x + 1.5 - x, 0.9], [-0.4, 5.6], [-4, -7.4], [3.6, -3.8], [3.6, -4.8]].map(([dx, dz], i) => <Smd key={i} at={[x + dx, 0, dz]} tan={i % 2 === 0} rot={i % 3 ? 0 : Math.PI / 2} />)}
+      {[[-12, -9], [-10.5, 7.5], [8.5, -7.2], [11.8, 7.3]].map(([dx, dz]) => <MountHole key={`${dx}${dz}`} at={[x + dx, 0.03, dz]} />)}
       <Label text="ARDUINO  UNO" position={[x + 1.5, 0.03, -2.4]} size={2} color="#ffffff" />
       <Label text="DIGITAL (PWM ~ 3 5 6 9 10 11)" position={[x + 4, 0.03, -6.5]} size={0.8} color="#cdeff0" />
       <Label text="POWER" position={[x, 0.03, 6.6]} size={0.8} color="#cdeff0" />
@@ -195,14 +279,24 @@ function UnoParts({ x }: { x: number }) {
 function NanoParts({ x }: { x: number }) {
   return (
     <>
-      <Block at={[x - 11.6, 0.7, 0]} size={[3, 1.4, 3.4]} color="#c3c8cc" metal={0.85} />
-      <group position={[x + 2.6, 0.35, 0]} rotation={[0, Math.PI / 4, 0]}>
-        <Block at={[0, 0, 0]} size={[3, 0.7, 3]} color="#1b1e21" />
+      <group position={[x - 11.2, 0, 0]}>
+        <Blk at={[0, 0.8, 0]} size={[3.4, 1.6, 3.8]} r={0.08} color="#b9bec3" metal={0.9} rough={0.3} />
+        <Blk at={[-1.72, 0.8, 0]} size={[0.1, 0.9, 2.6]} r={0.02} color="#0a0c0e" shadow={false} />
       </group>
-      <mesh position={[x + 6.4, 0.4, 0]}>
-        <cylinderGeometry args={[0.55, 0.55, 0.5, 16]} />
-        <meshStandardMaterial color="#e8ebee" />
-      </mesh>
+      <group position={[x + 2.6, 0, 0]} rotation={[0, Math.PI / 4, 0]}>
+        <Blk at={[0, 0.3, 0]} size={[3.1, 0.6, 3.1]} r={0.05} color="#16181b" />
+        {Array.from({ length: 8 }, (_, i) => [0, 1, 2, 3].map((side) => (
+          <group key={`${i}${side}`} rotation={[0, (side * Math.PI) / 2, 0]}>
+            <Blk at={[-1.05 + i * 0.3, 0.12, 1.65]} size={[0.14, 0.1, 0.4]} r={0.01} color="#cfd3d6" metal={0.9} shadow={false} />
+          </group>
+        )))}
+      </group>
+      <Blk at={[x + 7.2, 0.4, 0]} size={[1.8, 0.8, 1.4]} r={0.3} color="#c7ccd1" metal={0.9} rough={0.25} />
+      <group position={[x - 7, 0, 0.5]}>
+        <Blk at={[0, 0.35, 0]} size={[1.6, 0.7, 1.6]} r={0.1} color="#bfc4c9" metal={0.85} />
+        <Cy at={[0, 0.8, 0]} r={0.45} h={0.4} color="#e8ebee" rough={0.35} />
+      </group>
+      {[[-4, -3], [0.6, 3.4], [5.4, -3], [8.4, 3]].map(([dx, dz], i) => <Smd key={i} at={[x + dx, 0, dz]} tan={i % 2 === 0} />)}
       <Label text="ARDUINO NANO" position={[x - 4.4, 0.03, -1.1]} size={1.2} color="#ffffff" />
     </>
   );
@@ -211,12 +305,22 @@ function NanoParts({ x }: { x: number }) {
 function EspParts({ x }: { x: number }) {
   return (
     <>
-      <Block at={[x - 11.4, 0.5, 0]} size={[2.4, 1, 3]} color="#c3c8cc" metal={0.85} />
-      {[-2, 2].map((z) => <Block key={z} at={[x - 8.6, 0.35, z]} size={[1.2, 0.6, 1.2]} color="#e8ebee" />)}
-      {/* modul berselubung logam dengan antena */}
-      <Block at={[x + 4.6, 0.35, 0]} size={[7, 0.7, 4.2]} color="#aab1b7" metal={0.7} />
-      {[0, 1, 2, 3].map((i) => <Block key={i} at={[x + 8.7 + i * 0.55, 0.06, i % 2 ? 1.4 : -1.4]} size={[0.22, 0.08, 2.4]} color="#d8b45a" metal={0.6} />)}
-      <Label text="ESP32" position={[x + 4.6, 0.72, 0]} size={1.8} color="#1b1e21" />
+      <group position={[x - 11, 0, 0]}>
+        <Blk at={[0, 0.55, 0]} size={[2.8, 1.1, 3.2]} r={0.08} color="#b9bec3" metal={0.9} rough={0.3} />
+        <Blk at={[-1.42, 0.55, 0]} size={[0.1, 0.6, 2.2]} r={0.02} color="#0a0c0e" shadow={false} />
+      </group>
+      {[-2.4, 2.4].map((z) => (
+        <group key={z} position={[x - 8, 0, z]}>
+          <Blk at={[0, 0.35, 0]} size={[1.5, 0.7, 1.5]} r={0.08} color="#bfc4c9" metal={0.85} />
+          <Cy at={[0, 0.8, 0]} r={0.42} h={0.36} color="#e8ebee" rough={0.35} />
+        </group>
+      ))}
+      {/* modul ESP32-WROOM berselubung logam dengan antena jalur */}
+      <Blk at={[x + 4.6, 0.45, 0]} size={[7, 0.9, 4.6]} r={0.08} color="#b4bbc1" metal={0.9} rough={0.35} />
+      <Label text="ESP32" position={[x + 3.6, 0.93, 0]} size={1.4} color="#33383d" />
+      <mesh position={[x + 8.6, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[1.8, 4.6]} /><meshStandardMaterial color="#17191c" roughness={0.4} /></mesh>
+      {[0, 1, 2, 3, 4].map((i) => <Blk key={i} at={[x + 8.6 + (i % 2 ? 0.2 : -0.1), 0.1, -1.8 + i * 0.9]} size={[1.4, 0.06, 0.25]} r={0.01} color="#d6b25a" metal={1} rough={0.3} shadow={false} />)}
+      {[[-5.5, 3.6], [-3, -3.8], [0.4, 3.8]].map(([dx, dz], i) => <Smd key={i} at={[x + dx, 0, dz]} tan={i !== 1} />)}
     </>
   );
 }
@@ -226,8 +330,8 @@ export function ArduinoModel({ board = 'uno', led13 = 0, powered = false }: { bo
   const { x, z, w, d } = spec.body;
   return (
     <group position={[0, 0, z]}>
-      <RoundedBox args={[w, 0.6, d]} radius={0.25} position={[x, -0.3, 0]} receiveShadow castShadow>
-        <meshStandardMaterial color={board === 'uno' ? '#00747c' : board === 'nano' ? '#1b4f9c' : '#20242b'} roughness={0.45} />
+      <RoundedBox args={[w, 0.6, d]} radius={0.25} smoothness={3} position={[x, -0.3, 0]} receiveShadow castShadow>
+        {board === 'uno' ? <Pcb color="#04646e" trace="#2c9aa4" /> : board === 'nano' ? <Pcb color="#154c9a" trace="#4f86d4" /> : <Pcb color="#15181d" trace="#3b434e" rough={0.4} />}
       </RoundedBox>
       {board === 'uno' ? <UnoParts x={x} /> : board === 'nano' ? <NanoParts x={x} /> : <EspParts x={x} />}
       <BoardLeds x={board === 'uno' ? x - 6.2 : board === 'nano' ? x - 7 : x - 5.4} z={board === 'uno' ? -5 : 1} led={led13} powered={powered} />

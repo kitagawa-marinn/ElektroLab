@@ -6,6 +6,7 @@ import type { Screen } from '../arduino/display';
 import { MODULE_PINS, type Part, type PartType } from '../sim/types';
 import { drawScreen, screenSize, textKey } from '../ui/drawScreen';
 import { Label } from './labels';
+import { Blk, Cy, PcbBlk } from './shapes';
 import { legs, Tube } from './Parts';
 
 type V3 = [number, number, number];
@@ -13,21 +14,11 @@ export const moduleTop = (type: PartType) =>
   ({ lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6 } as Partial<Record<PartType, number>>)[type] ?? 4;
 
 function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
-  return (
-    <mesh position={at} castShadow>
-      <boxGeometry args={size} />
-      <meshStandardMaterial color={color} metalness={metal} roughness={0.5} />
-    </mesh>
-  );
+  return <Blk at={at} size={size} color={color} metal={metal} rough={metal ? 0.3 : 0.45} />;
 }
 
 function Cylinder({ at, r, h, color, front = false, metal = 0 }: { at: V3; r: number; h: number; color: string; front?: boolean; metal?: number }) {
-  return (
-    <mesh position={at} rotation={front ? [Math.PI / 2, 0, 0] : [0, 0, 0]} castShadow>
-      <cylinderGeometry args={[r, r, h, 24]} />
-      <meshStandardMaterial color={color} metalness={metal} roughness={0.45} />
-    </mesh>
-  );
+  return <Cy at={at} r={r} h={h} axis={front ? 'z' : 'y'} color={color} metal={metal} rough={0.35} />;
 }
 
 export function Display({ kind, screen, powered, size }: { kind: 'lcd' | 'oled'; screen?: Screen; powered: boolean; size: [number, number] }) {
@@ -120,7 +111,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
       {part.pins.length > 0 && <Label text={names[i]} position={[q[0], 0.06, q[2] + 1.3]} size={0.55} color="#14222e" turn={Math.PI / 2} />}
     </group>
   ));
-  const header = <Box at={[x, 1.3, z]} size={[points.length, 0.5, 0.8]} color="#1b1e21" />;
+  const header = <Blk at={[x, 1.3, z]} size={[points.length, 0.5, 0.8]} r={0.05} color="#17191c" rough={0.5} />;
   const back = z - 0.4;
 
   if (part.type === 'pot') return null;
@@ -130,7 +121,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
         {pins}
         <mesh position={[x, 2.4, z]} castShadow>
           <cylinderGeometry args={[1.25, 1.25, 2, 24, 1, false, -Math.PI / 2, Math.PI]} />
-          <meshStandardMaterial color="#22262a" roughness={0.6} side={DoubleSide} />
+          <meshPhysicalMaterial color="#1e2226" roughness={0.45} clearcoat={0.3} side={DoubleSide} />
         </mesh>
         <Box at={[x, 2.4, z]} size={[2.5, 2, 0.1]} color="#2c3136" />
         <Label text="NPN" position={[x, 3.42, z + 0.5]} size={0.7} color="#ffffff" />
@@ -175,7 +166,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
       <>
         {pins}
         {header}
-        <Box at={[x, 1.75, z - 2.6]} size={[6.6, 0.4, 4.6]} color="#1f5fae" />
+        <PcbBlk at={[x, 1.75, z - 2.6]} size={[6.6, 0.4, 4.6]} color="#1f5fae" />
         <Box at={[x - 0.6, 3.4, z - 2.8]} size={[3.8, 2.9, 3.2]} color="#2f7fd0" />
         <Box at={[x + 2.4, 2.5, z - 2.8]} size={[1.3, 1.1, 3.6]} color="#2b8a3e" />
         <mesh position={[x + 2.4, 2.1, z - 0.6]}>
@@ -195,7 +186,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
         {['#f08a1c', '#d6342c', '#6b4226'].map((c, i) => (
           <Tube key={c} points={[[points[i][0], 1.5, z], [points[i][0], 3.2, z - 1], [x + (i - 1) * 0.5, 2.4, body[2] + 1.3]]} radius={0.14} color={c} />
         ))}
-        <Box at={[x, 1.6, body[2]]} size={[4.6, 3.2, 2.4]} color="#1f5fae" />
+        <Box at={[x, 1.6, body[2]]} size={[4.6, 3.2, 2.4]} color="#2a62c9" />
         <Box at={[x, 2.6, body[2]]} size={[6, 0.35, 2.4]} color="#1f5fae" />
         <group position={[x - 1, 3.2, body[2]]}>
           <ServoHead angle={angle} />
@@ -210,7 +201,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
         {header}
         <group position={[x, 1.6, back]} rotation={TILT}>
           <group position={[0, 3, 0]}>
-            <Box at={[0, 0, 0]} size={[15, 6, 0.5]} color="#1d6b3c" />
+            <PcbBlk at={[0, 0, 0]} size={[15, 6, 0.5]} color="#1d6b3c" />
             <Box at={[0, 0, 0.3]} size={[13.6, 4.4, 0.1]} color="#20242a" />
             <Display kind="lcd" screen={screen} powered={powered} size={[12.8, 3.6]} />
           </group>
@@ -225,7 +216,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
         {header}
         <group position={[x, 1.6, back]} rotation={TILT}>
           <group position={[0, 3.6, 0]}>
-            <Box at={[0, 0, 0]} size={[11, 7.2, 0.5]} color="#1f4e8c" />
+            <PcbBlk at={[0, 0, 0]} size={[11, 7.2, 0.5]} color="#1f4e8c" />
             <Box at={[0, 0, 0.3]} size={[10.6, 5.6, 0.1]} color="#0b0e12" />
             <Display kind="oled" screen={screen} powered={powered} size={[10, 5]} />
           </group>
@@ -243,7 +234,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
     <>
       {pins}
       {header}
-      <Box at={[x, cy, back]} size={[board.w, board.h, 0.4]} color={board.color} />
+      <PcbBlk at={[x, cy, back]} size={[board.w, board.h, 0.4]} color={board.color} />
       {part.type === 'ultrasonic' && [-2.2, 2.2].map((dx) => (
         <group key={dx}>
           <Cylinder at={[x + dx, cy, back + 0.8]} r={1.45} h={1.4} color="#c3c8cc" metal={0.5} front />
@@ -253,8 +244,8 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
       {part.type === 'dht' && [-0.9, -0.3, 0.3, 0.9].map((dy) => <Box key={dy} at={[x, cy + dy, back + 0.3]} size={[2.4, 0.2, 0.2]} color="#14507a" />)}
       {part.type === 'pir' && (
         <mesh position={[x, cy, back + 0.2]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-          <sphereGeometry args={[1.6, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
-          <meshStandardMaterial color={part.props.motion && powered ? '#ffe08a' : '#f2f3ee'} flatShading />
+          <sphereGeometry args={[1.6, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          <meshPhysicalMaterial color={part.props.motion && powered ? '#ffe08a' : '#f2f3ee'} roughness={0.35} clearcoat={0.4} />
         </mesh>
       )}
       {part.type === 'gas' && (

@@ -1,13 +1,15 @@
 import type { Screen } from '../arduino/display';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo, type ReactNode } from 'react';
-import { CatmullRomCurve3, Quaternion, TubeGeometry, Vector3 } from 'three';
+import { CatmullRomCurve3, Quaternion, TubeGeometry, Vector2, Vector3 } from 'three';
 import { pinPosition } from '../sim/board';
 import type { BoardId } from '../sim/boards';
 import { MODULE_PINS, type LedColor, type Part, type PartProps } from '../sim/types';
 import { BatteryBody, CapacitorBody, DiodeBody, MotorBody } from './Extras';
 import { Fadeable, ModuleBody, moduleTop } from './Modules';
 import { Label } from './labels';
+import { Metal, Plastic } from './materials';
+import { Blk, Cy } from './shapes';
 
 type V3 = [number, number, number];
 export const LED_HEX: Record<LedColor, string> = { merah: '#ff3b30', kuning: '#ffc400', hijau: '#22e05a', biru: '#2f8bff' };
@@ -29,7 +31,7 @@ export function Tube({ points, radius, color, metal = false }: { points: V3[]; r
   );
   return (
     <mesh geometry={geo} castShadow>
-      <meshStandardMaterial color={color} roughness={metal ? 0.35 : 0.45} metalness={metal ? 0.35 : 0} />
+      {metal ? <Metal color={color} metal={0.95} rough={0.22} /> : <Plastic color={color} rough={0.38} />}
     </mesh>
   );
 }
@@ -39,6 +41,34 @@ export const legs = (from: V3, to: V3, color = '#c5cbd0') => <Tube points={[from
 function along(a: V3, b: V3) {
   const dir = new Vector3(b[0] - a[0], 0, b[2] - a[2]).normalize();
   return new Quaternion().setFromUnitVectors(new Vector3(1, 0, 0), dir);
+}
+
+
+/** badan resistor berbentuk tulang anjing, dengan gelang warna mengikuti lengkungannya */
+function ResistorBody({ bl, bands }: { bl: number; bands: string[] }) {
+  const radiusAt = (u: number) => 0.3 + 0.17 * Math.sin(Math.min(1, Math.min(u, 1 - u) * 5) * Math.PI / 2);
+  const body = useMemo(() => {
+    const pts = Array.from({ length: 21 }, (_, i) => { const u = i / 20; return new Vector2(radiusAt(u), (u - 0.5) * bl); });
+    return [new Vector2(0, -bl / 2), ...pts, new Vector2(0, bl / 2)];
+  }, [bl]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <group rotation={[0, 0, Math.PI / 2]}>
+      <mesh castShadow>
+        <latheGeometry args={[body, 32]} />
+        <meshPhysicalMaterial color="#d8b98a" roughness={0.55} clearcoat={0.3} clearcoatRoughness={0.4} />
+      </mesh>
+      {bands.map((c, i) => {
+        const u = [0.2, 0.34, 0.5, 0.8][i];
+        const w = bl * (i === 3 ? 0.06 : 0.07);
+        return (
+          <mesh key={i} position={[0, (u - 0.5) * bl, 0]}>
+            <cylinderGeometry args={[radiusAt(u) + 0.012, radiusAt(u) + 0.012, w, 32]} />
+            <meshPhysicalMaterial color={c} metalness={i === 3 ? 0.8 : 0} roughness={i === 3 ? 0.3 : 0.45} clearcoat={0.3} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
 }
 
 export interface PartViewProps {
@@ -99,16 +129,7 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
         <Tube points={[a, [a[0], 1.1, a[2]], end(-1)]} radius={0.09} color="#c5cbd0" metal />
         <Tube points={[b, [b[0], 1.1, b[2]], end(1)]} radius={0.09} color="#c5cbd0" metal />
         <group position={[mid[0], 1.1, mid[2]]} quaternion={q}>
-          <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.46, 0.46, bl, 20]} />
-            <meshStandardMaterial color="#d9b98c" roughness={0.6} />
-          </mesh>
-          {bandColors(part.props.ohms ?? 220).map((c, i) => (
-            <mesh key={i} position={[[-0.32, -0.14, 0.04, 0.3][i] * bl, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.48, 0.48, bl * 0.08, 20]} />
-              <meshStandardMaterial color={c} metalness={i === 3 ? 0.7 : 0} roughness={0.4} />
-            </mesh>
-          ))}
+          <ResistorBody bl={bl} bands={bandColors(part.props.ohms ?? 220)} />
         </group>
       </>
     );
@@ -122,15 +143,21 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
         {legs(a, [mid[0] - (b[0] - a[0]) * 0.12, base, mid[2] - (b[2] - a[2]) * 0.12])}
         {legs(b, [mid[0] + (b[0] - a[0]) * 0.12, base, mid[2] + (b[2] - a[2]) * 0.12])}
         <group position={[mid[0], base, mid[2]]}>
-          <mesh position={[0, 0.1, 0]}>
-            <cylinderGeometry args={[0.95, 0.95, 0.2, 28]} />
-            <meshStandardMaterial color={burned ? '#333' : color} />
+          {/* flensa bawah dengan sisi yang dipotong menandai katoda */}
+          <mesh position={[0, 0.1, 0]} castShadow>
+            <cylinderGeometry args={[0.98, 0.98, 0.2, 40]} />
+            <meshPhysicalMaterial color={burned ? '#333' : color} transparent opacity={0.8} roughness={0.2} clearcoat={0.8} />
           </mesh>
+          {/* rangka dalam: tiang katoda berbentuk mangkuk dan tiang anoda */}
+          <mesh position={[-0.2, 0.55, 0]}><boxGeometry args={[0.1, 0.9, 0.35]} /><meshStandardMaterial color="#c7ccd0" metalness={0.95} roughness={0.25} /></mesh>
+          <mesh position={[0.2, 0.5, 0]}><boxGeometry args={[0.08, 0.8, 0.2]} /><meshStandardMaterial color="#c7ccd0" metalness={0.95} roughness={0.25} /></mesh>
+          <mesh position={[-0.2, 1.02, 0]}><cylinderGeometry args={[0.2, 0.1, 0.16, 16]} /><meshStandardMaterial color="#d6dade" metalness={0.95} roughness={0.2} /></mesh>
+          <mesh position={[-0.2, 1.12, 0]}><boxGeometry args={[0.1, 0.05, 0.1]} /><meshStandardMaterial color="#ffe9a0" emissive={color} emissiveIntensity={glow * 4} toneMapped={false} /></mesh>
           {[0, 1].map((i) => (
             <mesh key={i} position={[0, i ? 1.15 : 0.65, 0]} castShadow>
-              {i ? <sphereGeometry args={[0.8, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2]} /> : <cylinderGeometry args={[0.8, 0.8, 1, 28]} />}
-              <meshStandardMaterial color={burned ? '#24201f' : color} emissive={color} emissiveIntensity={glow * 2.2}
-                transparent opacity={burned ? 0.95 : 0.55 + glow * 0.45} roughness={0.15} toneMapped={false} />
+              {i ? <sphereGeometry args={[0.8, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2]} /> : <cylinderGeometry args={[0.8, 0.8, 1, 40]} />}
+              <meshPhysicalMaterial color={burned ? '#24201f' : color} emissive={color} emissiveIntensity={glow * 2.2}
+                transparent opacity={burned ? 0.95 : 0.42 + glow * 0.5} roughness={0.08} clearcoat={1} clearcoatRoughness={0.05} envMapIntensity={1.4} depthWrite={false} toneMapped={false} />
             </mesh>
           ))}
           {glow > 0.02 && (
@@ -153,14 +180,13 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
       <>
         {legs(a, [mid[0] + Math.sign(a[0] - b[0]) * 0.8, 1, mid[2] + Math.sign(a[2] - b[2]) * 0.8])}
         {legs(b, [mid[0] + Math.sign(b[0] - a[0]) * 0.8, 1, mid[2] + Math.sign(b[2] - a[2]) * 0.8])}
-        <mesh position={[mid[0], 1.35, mid[2]]} castShadow>
-          <boxGeometry args={[2.3, 1, 2.3]} />
-          <meshStandardMaterial color="#24292e" />
-        </mesh>
+        <Blk at={[mid[0], 1.3, mid[2]]} size={[2.4, 0.9, 2.4]} r={0.12} color="#bfc4c9" metal={0.9} rough={0.3} />
+        <Blk at={[mid[0], 1.38, mid[2]]} size={[2.1, 0.9, 2.1]} r={0.1} color="#1b1e22" rough={0.55} />
+        {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dz]) => <Cy key={`${dx}${dz}`} at={[mid[0] + dx * 0.85, 1.85, mid[2] + dz * 0.85]} r={0.12} h={0.1} color="#bfc4c9" metal={0.9} shadow={false} />)}
         <mesh position={[mid[0], down ? 1.95 : 2.3, mid[2]]} castShadow
           onPointerDown={(e) => { if (onPress) { e.stopPropagation(); onPress({ pressed: true }); } }}>
-          <cylinderGeometry args={[0.75, 0.75, 0.9, 24]} />
-          <meshStandardMaterial color={down ? '#a81f18' : '#e0392f'} />
+          <cylinderGeometry args={[0.78, 0.78, 0.9, 32]} />
+          <meshPhysicalMaterial color={down ? '#a81f18' : '#e0392f'} roughness={0.35} clearcoat={0.6} clearcoatRoughness={0.25} />
         </mesh>
       </>
     );
@@ -171,19 +197,11 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
     body = (
       <>
         {p.map((q, i) => <group key={i}>{legs(q, [q[0], 1.2, q[2]])}</group>)}
-        <mesh position={[c[0], 1.6, c[2]]} castShadow>
-          <boxGeometry args={[3.2, 1, 3]} />
-          <meshStandardMaterial color="#1f5fae" />
-        </mesh>
-        <group position={[c[0], 2.8, c[2]]} rotation={[0, angle, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[1.15, 1.25, 1.4, 24]} />
-            <meshStandardMaterial color="#e8ebee" roughness={0.4} />
-          </mesh>
-          <mesh position={[0, 0.72, -0.55]}>
-            <boxGeometry args={[0.24, 0.1, 1]} />
-            <meshStandardMaterial color="#e0392f" />
-          </mesh>
+        <Blk at={[c[0], 1.6, c[2]]} size={[3.2, 1.1, 3]} r={0.12} color="#1f5fae" rough={0.4} />
+        <Blk at={[c[0] + 1.62, 1.6, c[2]]} size={[0.12, 0.7, 1.8]} r={0.03} color="#e8ebee" shadow={false} />
+        <group position={[c[0], 2.4, c[2]]} rotation={[0, angle, 0]}>
+          <Cy at={[0, 0.2, 0]} r={1.15} h={0.8} seg={40} color="#d4aa4a" metal={0.95} rough={0.3} />
+          <mesh position={[0, 0.62, 0]}><boxGeometry args={[2.1, 0.12, 0.34]} /><meshStandardMaterial color="#201c14" roughness={0.6} /></mesh>
         </group>
       </>
     );
@@ -194,13 +212,11 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
       <>
         {legs(a, [mid[0] + (a[0] - mid[0]) * 0.35, 1, mid[2] + (a[2] - mid[2]) * 0.35])}
         {legs(b, [mid[0] + (b[0] - mid[0]) * 0.35, 1, mid[2] + (b[2] - mid[2]) * 0.35])}
-        <mesh position={[mid[0], 2, mid[2]]} castShadow>
-          <cylinderGeometry args={[1.6, 1.6, 2, 32]} />
-          <meshStandardMaterial color="#1a1d20" roughness={0.5} />
-        </mesh>
-        <mesh position={[mid[0], 3.02, mid[2]]}>
-          <cylinderGeometry args={[0.35, 0.35, 0.05, 20]} />
-          <meshStandardMaterial color="#000" />
+        <Cy at={[mid[0], 2, mid[2]]} r={1.6} h={2} seg={48} color="#16181b" rough={0.38} />
+        <mesh position={[mid[0], 3.0, mid[2]]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[1.15, 1.5, 48]} /><meshStandardMaterial color="#0e1013" roughness={0.3} metalness={0.2} /></mesh>
+        <mesh position={[mid[0], 3.015, mid[2]]}>
+          <cylinderGeometry args={[0.38, 0.38, 0.05, 24]} />
+          <meshStandardMaterial color="#000" roughness={0.9} />
         </mesh>
         {on && [2.1, 2.7].map((r) => (
           <mesh key={r} position={[mid[0], 3.2, mid[2]]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
@@ -218,11 +234,10 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
       <>
         {legs(a, [mid[0] - (b[0] - a[0]) * 0.08, 2, mid[2] - (b[2] - a[2]) * 0.08])}
         {legs(b, [mid[0] + (b[0] - a[0]) * 0.08, 2, mid[2] + (b[2] - a[2]) * 0.08])}
-        <mesh position={[mid[0], 2.1, mid[2]]} castShadow>
-          <cylinderGeometry args={[1, 1, 0.4, 28]} />
-          <meshStandardMaterial color="#e9c46a" />
-        </mesh>
-        <Tube points={zig} radius={0.07} color="#9a3b1b" />
+        <Cy at={[mid[0], 2.1, mid[2]]} r={1.05} h={0.4} seg={40} color="#d9b46a" rough={0.5} />
+        <mesh position={[mid[0], 2.33, mid[2]]}><cylinderGeometry args={[1.0, 1.0, 0.06, 40]} /><meshPhysicalMaterial color="#cfe0e8" transparent opacity={0.28} roughness={0.05} clearcoat={1} depthWrite={false} /></mesh>
+        <mesh position={[mid[0], 2.31, mid[2]]}><cylinderGeometry args={[0.82, 0.82, 0.03, 40]} /><meshStandardMaterial color="#8a5a35" roughness={0.6} /></mesh>
+        <Tube points={zig} radius={0.05} color="#c9a227" metal />
       </>
     );
   } else if (part.type === 'capacitor') {

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { BOARDS, type BoardId } from '../sim/boards';
 import type { Part, PartType } from '../sim/types';
 import { ArduinoModel, Breadboard } from '../three/Boards';
+import { Studio } from '../three/materials';
 import { bandColors, PartView } from '../three/Parts';
 
 interface Item {
@@ -152,9 +153,10 @@ export function Catalog() {
       </nav>
       <div className="viewer" aria-label={`Model 3D ${item.name}. Seret untuk memutar.`}>
         <Canvas key={id} dpr={[1, 2]} camera={{ fov: 38, position: view.pos as [number, number, number] }}>
-          <color attach="background" args={['#285a86']} />
-          <hemisphereLight args={['#ffffff', '#33516b', 1.3]} />
-          <directionalLight position={[8, 20, 12]} intensity={1.4} />
+          <color attach="background" args={['#1f3a52']} />
+          <Studio intensity={1.1} />
+          <hemisphereLight args={['#dfeeff', '#2a3f52', 0.4]} />
+          <directionalLight position={[8, 20, 12]} intensity={1.5} />
           {boardId && <group position={[-BOARDS[boardId].body.x, 0, -BOARDS[boardId].body.z]}><ArduinoModel board={boardId} powered /></group>}
           {id === 'breadboard' && <Breadboard />}
           {item.part && (
