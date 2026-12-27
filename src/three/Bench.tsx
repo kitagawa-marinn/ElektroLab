@@ -1,7 +1,8 @@
 import { OrbitControls } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useRef, type ComponentRef } from 'react';
+import { memo, useEffect, useRef, type ComponentRef } from 'react';
 import { BOARDS, type BoardId } from '../sim/boards';
+import type { Part } from '../sim/types';
 import { useBoard, useParts, useStore } from '../store';
 import { ArduinoModel, Breadboard, Highlights } from './Boards';
 import { Floor, Studio } from './materials';
@@ -57,34 +58,36 @@ function CameraRig() {
   return <OrbitControls ref={controls} onStart={() => { touched.current = true; }} makeDefault maxPolarAngle={1.35} minDistance={12} maxDistance={220} screenSpacePanning={false} />;
 }
 
-function Circuit() {
-  const parts = useParts();
-  const readings = useStore((s) => s.live.readings);
-  const burned = useStore((s) => s.live.burned);
-  const selected = useStore((s) => s.selected);
-  const powered = useStore((s) => s.live.powered);
-  const angles = useStore((s) => s.live.angles);
-  const screens = useStore((s) => s.live.screens);
+/** satu komponen: digambar ulang hanya bila keadaannya sendiri berubah */
+const PartSlot = memo(function PartSlot({ part, board, slot }: { part: Part; board: BoardId; slot: number }) {
+  const r = useStore((s) => s.live.readings.get(part.id));
+  const burned = useStore((s) => s.live.burned.has(part.id));
+  const powered = useStore((s) => s.live.powered.has(part.id));
+  const engaged = useStore((s) => s.live.engaged.has(part.id));
+  const angle = useStore((s) => s.live.angles.get(part.id));
+  const screen = useStore((s) => s.live.screens.get(part.id));
+  const selected = useStore((s) => s.selected === part.id);
   const tool = useStore((s) => s.tool);
-  const engaged = useStore((s) => s.live.engaged);
-  const board = useBoard();
-  const batteries = parts.filter((p) => p.type === 'battery').map((p) => p.id);
   const picking = tool === 'select' || tool === 'delete';
   return (
+    <PartView
+      part={part} board={board} channels={r?.channels} engaged={engaged} slot={slot}
+      current={r?.i} voltage={r?.v} burned={burned} selected={selected}
+      powered={powered} angle={angle} screen={screen} faded={!picking}
+      // saat memasang komponen, klik diteruskan ke lubang di bawahnya
+      onPick={picking ? (e) => { e.stopPropagation(); useStore.getState().clickPart(part.id); } : undefined}
+      onPress={tool === 'select' ? (patch) => { useStore.getState().select(part.id); useStore.getState().patchPart(part.id, patch); } : undefined}
+    />
+  );
+});
+
+function Circuit() {
+  const parts = useParts();
+  const board = useBoard();
+  const batteries = parts.filter((p) => p.type === 'battery').map((p) => p.id);
+  return (
     <>
-      {parts.map((part) => {
-        const r = readings.get(part.id);
-        return (
-          <PartView
-            key={part.id} part={part} board={board} channels={r?.channels} engaged={engaged.has(part.id)} slot={batteries.indexOf(part.id)}
-            current={r?.i} voltage={r?.v} burned={burned.has(part.id)} selected={selected === part.id}
-            powered={powered.has(part.id)} angle={angles.get(part.id)} screen={screens.get(part.id)} faded={!picking}
-            // saat memasang komponen, klik diteruskan ke lubang di bawahnya
-            onPick={picking ? (e) => { e.stopPropagation(); useStore.getState().clickPart(part.id); } : undefined}
-            onPress={tool === 'select' ? (patch) => { useStore.getState().select(part.id); useStore.getState().patchPart(part.id, patch); } : undefined}
-          />
-        );
-      })}
+      {parts.map((part) => <PartSlot key={part.id} part={part} board={board} slot={batteries.indexOf(part.id)} />)}
     </>
   );
 }

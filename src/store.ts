@@ -4,6 +4,7 @@ import { profileOf, readSession } from './account/saved';
 import { Machine } from './arduino/machine';
 import { SketchError } from './arduino/lexer';
 import { LESSONS, type CheckResult } from './lessons/lessons';
+import { mergeLive } from './liveState';
 import { isProjectId, projectById, projectOf, PROJECT_PREFIX, signature, stateOf } from './projects/projects';
 import { type Reading } from './sim/circuit';
 import { boardPins, COLS, describePin } from './sim/board';
@@ -61,6 +62,9 @@ export interface Live {
 const IDLE: Live = { readings: new Map(), volt: () => 0, warnings: [], burned: new Set(), powered: new Set(), engaged: new Set(), angles: new Map(), screens: new Map(), serial: '', led13: 0, seconds: 0 };
 
 let machine: Machine | null = null;
+/** tampilan cukup diperbarui sekitar 30 kali per detik; simulasinya sendiri tetap jalan tiap frame */
+const PUBLISH_MS = 32;
+let sincePublish = PUBLISH_MS;
 
 interface State extends Saved {
   /** '' untuk tamu, atau pengenal akun siswa */
@@ -120,7 +124,7 @@ export const useStore = create<State>((set, get) => {
   const save = (patch: Partial<Workspace>) => {
     const id = get().lessonId;
     set({ work: { ...get().work, [id]: { ...work(), ...patch } }, result: null });
-    if (patch.parts) machine?.setParts(patch.parts);
+    if (patch.parts) { machine?.setParts(patch.parts); sincePublish = PUBLISH_MS; }
   };
   const board = (): BoardId => work().board ?? 'uno';
   const newId = () => `p${Math.random().toString(36).slice(2, 8)}`;
@@ -174,6 +178,7 @@ export const useStore = create<State>((set, get) => {
       const id_ = get().lessonId;
       set({ work: { ...get().work, [id_]: { ...work(), parts } } });
       machine?.setParts(parts);
+      sincePublish = PUBLISH_MS; // tombol dan pengatur langsung terlihat
     },
     removePart: (id) => {
       save({ parts: work().parts.filter((p) => p.id !== id) });
@@ -201,6 +206,7 @@ export const useStore = create<State>((set, get) => {
       try {
         machine = new Machine(work().parts, work().code, board());
         set({ running: true, codeError: null, live: IDLE, notice: null });
+        sincePublish = PUBLISH_MS;
         get().tick(1);
       } catch (err) {
         machine = null;
@@ -216,16 +222,20 @@ export const useStore = create<State>((set, get) => {
     tick: (ms) => {
       if (!machine) return;
       machine.step(ms);
+      sincePublish += ms;
+      if (sincePublish < PUBLISH_MS && !machine.error) return;
+      sincePublish = 0;
       const sol = machine.solution();
       const builtin = machine.pins[machine.board.ledBuiltin];
-      set({
-        live: {
+      const next = mergeLive(get().live, {
           readings: sol.parts, volt: sol.volt, warnings: [...sol.warnings, ...machine.hints()], burned: new Set(machine.burned),
           powered: sol.powered, engaged: sol.engaged, angles: new Map(machine.angles), screens: machine.screens(),
-          serial: machine.serial, led13: builtin.mode === 'OUTPUT' ? builtin.pwm ?? builtin.value : 0, seconds: machine.time / 1e6,
-        },
-        codeError: machine.error ? { line: machine.error.line, message: machine.error.message } : get().codeError,
-      });
+          serial: machine.serial, led13: builtin.mode === 'OUTPUT' ? builtin.pwm ?? builtin.value : 0, seconds: Math.floor(machine.time / 1e6),
+      }, get().hover);
+      if (next) set({ live: next });
+      const error = machine.error;
+      const shown = get().codeError;
+      if (error && (shown?.line !== error.line || shown.message !== error.message)) set({ codeError: { line: error.line, message: error.message } });
     },
 
     openLesson: (lessonId) => {

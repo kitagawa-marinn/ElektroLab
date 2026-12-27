@@ -1,5 +1,6 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useMemo, useEffect, useRef, type KeyboardEvent } from 'react';
 import { BOARDS } from '../sim/boards';
+import { useShallow } from 'zustand/react/shallow';
 import { useBoard, useCode, useStore } from '../store';
 import { ScreenView } from './ScreenView';
 
@@ -17,9 +18,31 @@ function highlight(code: string) {
   return out + esc(code.slice(last)) + '\n';
 }
 
+// bagian yang berubah selama program berjalan dipisah, supaya editornya tidak ikut digambar ulang
+function Clock() {
+  const text = useStore((s) => (s.running ? `Berjalan ${s.live.seconds} dtk` : 'Belum berjalan'));
+  return <span className="muted">{text}</span>;
+}
+function Screens() {
+  const screens = useStore((s) => (s.running ? s.live.screens : null));
+  if (!screens?.size) return null;
+  return (
+    <div className="screens">
+      {[...screens].map(([id, screen]) => <ScreenView key={id} screen={screen} />)}
+    </div>
+  );
+}
+function Serial() {
+  const serial = useStore((s) => s.live.serial);
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [serial]);
+  return <pre className="serial" ref={box}>{serial || 'Keluaran Serial.println() muncul di sini.'}</pre>;
+}
+
 export function CodePanel() {
   const code = useCode();
-  const { setCode, codeError, running, live } = useStore();
+  const { setCode, codeError, running } = useStore(useShallow((s) => ({ setCode: s.setCode, codeError: s.codeError, running: s.running })));
+  const painted = useMemo(() => highlight(code), [code]);
   const board = useBoard();
   const area = useRef<HTMLTextAreaElement>(null);
 
@@ -43,20 +66,16 @@ export function CodePanel() {
     <section className="panel code" aria-label="Kode Arduino">
       <header>
         <h2>{board === 'uno' ? 'Kode Arduino' : `Kode ${BOARDS[board].short}`}</h2>
-        <span className="muted">{running ? `Berjalan ${live.seconds.toFixed(0)} dtk` : 'Belum berjalan'}</span>
+        <Clock />
       </header>
-      {running && live.screens.size > 0 && (
-        <div className="screens">
-          {[...live.screens].map(([id, screen]) => <ScreenView key={id} screen={screen} />)}
-        </div>
-      )}
+      <Screens />
       <div className="editor">
         <div className="scroll">
           <div className="gutter" aria-hidden="true">
             {code.split('\n').map((_, i) => <div key={i} className={codeError?.line === i + 1 ? 'err' : ''}>{i + 1}</div>)}
           </div>
           <div className="stack">
-            <pre aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlight(code) }} />
+            <pre aria-hidden="true" dangerouslySetInnerHTML={{ __html: painted }} />
             <textarea ref={area} value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={onKey}
               spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" aria-label="Editor sketch Arduino" />
           </div>
@@ -65,7 +84,7 @@ export function CodePanel() {
       {codeError && <p className="code-error" role="alert">{codeError.line ? `Baris ${codeError.line}: ` : ''}{codeError.message}</p>}
       {running && <p className="muted note">Perubahan kode berlaku setelah Berhenti lalu Jalankan lagi.</p>}
       <h3>Serial Monitor</h3>
-      <pre className="serial" ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }}>{live.serial || 'Keluaran Serial.println() muncul di sini.'}</pre>
+      <Serial />
     </section>
   );
 }

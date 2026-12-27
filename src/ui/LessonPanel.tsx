@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useAccount } from '../account/account';
 import { LESSONS } from '../lessons/lessons';
+import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store';
 
 export function LessonPanel() {
-  const { lessonId, done, result, openLesson, checkAnswer, loadSolution } = useStore();
+  const { lessonId, done, result, openLesson, checkAnswer, loadSolution } = useStore(useShallow((s) => ({ lessonId: s.lessonId, done: s.done, result: s.result, openLesson: s.openLesson, checkAnswer: s.checkAnswer, loadSolution: s.loadSolution })));
   const [hint, setHint] = useState<string | null>(null);
   const { session, recorded, sending, record } = useAccount();
   const index = LESSONS.findIndex((l) => l.id === lessonId);

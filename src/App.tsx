@@ -1,6 +1,7 @@
 import { useQuality } from './three/quality';
 import { useEffect, useState } from 'react';
 import { useAccount } from './account/account';
+import { useShallow } from 'zustand/react/shallow';
 import { useStore } from './store';
 import { isProjectId } from './projects/projects';
 import { Catalog } from './ui/Catalog';
@@ -39,7 +40,7 @@ export function App() {
   // kalau kodenya salah, tampilkan supaya barisnya bisa dilihat
   const codeError = useStore((s) => s.codeError);
   useEffect(() => { if (codeError) setPanels((p) => ({ ...p, code: true })); }, [codeError]);
-  const { running, run, stop, lessonId, openLesson } = useStore();
+  const { running, run, stop, lessonId, openLesson } = useStore(useShallow((s) => ({ running: s.running, run: s.run, stop: s.stop, lessonId: s.lessonId, openLesson: s.openLesson })));
   const session = useAccount((s) => s.session);
   const refresh = useAccount((s) => s.refresh);
   useEffect(() => { void refresh(); }, [refresh]);

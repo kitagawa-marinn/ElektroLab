@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { request, useAccount, type Profile } from '../account/account';
 import { LESSONS } from '../lessons/lessons';
+import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store';
 
 const GRADED = LESSONS.filter((l) => l.check);
@@ -95,7 +96,7 @@ function SignedOut() {
 
 function StudentView({ openLab }: { openLab: () => void }) {
   const { session, recorded, signOut, refresh } = useAccount();
-  const { done, openLesson } = useStore();
+  const { done, openLesson } = useStore(useShallow((s) => ({ done: s.done, openLesson: s.openLesson })));
   useEffect(() => { void refresh(); }, [refresh]);
   return (
     <div className="kelas-body narrow">

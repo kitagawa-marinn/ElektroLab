@@ -700,6 +700,8 @@ export function* execute(program: Program, host: Host): Run {
   for (const g of program.globals) yield* run(g, globals);
   yield* invoke(program.funcs.get('setup')!, []);
   const loop = program.funcs.get('loop')!;
+  // loop() kosong tidak perlu diputar ribuan kali per detik (penting untuk HP)
+  if (!loop.body.length) return;
   for (;;) {
     yield 0;
     yield* invoke(loop, []);

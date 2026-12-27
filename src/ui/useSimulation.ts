@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { useParts, useStore } from '../store';
+import { useStore } from '../store';
 
 /** Menggerakkan simulasi tiap frame. */
 export function useClock() {
@@ -18,11 +18,11 @@ export function useClock() {
 }
 
 export function useBuzzerSound(muted: boolean) {
-  const parts = useParts();
-  const readings = useStore((s) => s.live.readings);
-  const running = useStore((s) => s.running);
+  // hanya berubah saat buzzer mulai atau berhenti berbunyi, jadi aplikasi tidak digambar ulang tiap frame
+  const sounding = useStore((s) => s.running
+    && (s.work[s.lessonId]?.parts.some((p) => p.type === 'buzzer' && (s.live.readings.get(p.id)?.v ?? 0) > 1.5) ?? false));
   const audio = useRef<{ ctx: AudioContext; gain: GainNode; osc: OscillatorNode } | null>(null);
-  const on = running && !muted && parts.some((p) => p.type === 'buzzer' && (readings.get(p.id)?.v ?? 0) > 1.5);
+  const on = sounding && !muted;
   useEffect(() => {
     if (!audio.current) {
       if (!on) return;

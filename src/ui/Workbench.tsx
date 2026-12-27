@@ -4,6 +4,7 @@ import { BOARD_IDS, BOARDS, type BoardId } from '../sim/boards';
 import { R_BUZZER, R_MOTOR, type Reading } from '../sim/circuit';
 import { ldrOhms, type LedColor, type Part } from '../sim/types';
 import { useEffect, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { PART_NAME, useBoard, useParts, useStore, WIRE_COLORS, type Tool } from '../store';
 import { MODULE_PINS, type PartProps, type PartType } from '../sim/types';
 import { Bench } from '../three/Bench';
@@ -52,7 +53,7 @@ const HELP: Record<Tool, [string, string?]> = {
 };
 
 function Options() {
-  const { tool, ohms, ledColor, wireColor, capacitance, setOption } = useStore();
+  const { tool, ohms, ledColor, wireColor, capacitance, setOption } = useStore(useShallow((s) => ({ tool: s.tool, ohms: s.ohms, ledColor: s.ledColor, wireColor: s.wireColor, capacitance: s.capacitance, setOption: s.setOption })));
   if (tool === 'capacitor')
     return (
       <label className="options">Nilai
@@ -103,10 +104,15 @@ function measure(part: Part, r: Reading, volt: (id: string) => number): string[]
 }
 
 function Inspector({ part }: { part: Part }) {
-  const { patchPart, removePart, select, running, live } = useStore();
+  const { patchPart, removePart, select, running } = useStore(useShallow((s) => ({ patchPart: s.patchPart, removePart: s.removePart, select: s.select, running: s.running })));
   const board = useBoard();
-  const r = live.readings.get(part.id);
-  const burned = live.burned.has(part.id);
+  // hanya keadaan komponen ini yang membuat panelnya digambar ulang
+  const r = useStore((s) => s.live.readings.get(part.id));
+  const burned = useStore((s) => s.live.burned.has(part.id));
+  const powered = useStore((s) => s.live.powered.has(part.id));
+  const engaged = useStore((s) => s.live.engaged.has(part.id));
+  const angle = useStore((s) => s.live.angles.get(part.id));
+  const screen = useStore((s) => s.live.screens.get(part.id));
   const names = MODULE_PINS[part.type];
   const isModule = !!names && !['pot', 'transistor', 'rgb', 'switch', 'relay'].includes(part.type);
   const meter = part.type !== 'wire' && !isModule && part.type !== 'relay' && part.type !== 'switch';
@@ -120,13 +126,13 @@ function Inspector({ part }: { part: Part }) {
         {names ? part.pins.map((q, i) => `${names[i]} di ${q.slice(2)}`).join(', ') : part.pins.map((q) => describePin(q, board)).join(' ke ')}
       </p>
       {(isModule || part.type === 'relay') && (
-        <p className={running && live.powered.has(part.id) ? 'power-on' : 'muted'}>
-          {!running ? 'Jalankan untuk menyalakan' : live.powered.has(part.id) ? 'Modul mendapat daya' : 'Belum ada daya: periksa VCC dan GND'}
-          {part.type === 'servo' && running && live.angles.has(part.id) ? `, sudut ${live.angles.get(part.id)}°` : ''}
-          {part.type === 'relay' && running && live.powered.has(part.id) ? (live.engaged.has(part.id) ? ', COM tersambung ke NO' : ', COM tersambung ke NC') : ''}
+        <p className={running && powered ? 'power-on' : 'muted'}>
+          {!running ? 'Jalankan untuk menyalakan' : powered ? 'Modul mendapat daya' : 'Belum ada daya: periksa VCC dan GND'}
+          {part.type === 'servo' && running && angle !== undefined ? `, sudut ${angle}°` : ''}
+          {part.type === 'relay' && running && powered ? (engaged ? ', COM tersambung ke NO' : ', COM tersambung ke NC') : ''}
         </p>
       )}
-      {running && live.screens.has(part.id) && <ScreenView screen={live.screens.get(part.id)!} />}
+      {running && screen && <ScreenView screen={screen} />}
       {CONTROLS[part.type]?.map((c) => (
         <label key={c.key}>{c.label}: {c.show(Number(part.props[c.key] ?? 0))}
           <input type="range" min={c.min} max={c.max} step={c.step} value={Number(part.props[c.key] ?? 0)}
@@ -138,7 +144,7 @@ function Inspector({ part }: { part: Part }) {
       )}
       {meter && (
         <div className="meter" aria-live="off">
-          {running && r ? measure(part, r, live.volt).map(([value, note], i) => <span key={i}>{value}{note && <small> {note}</small>}</span>)
+          {running && r ? measure(part, r, useStore.getState().live.volt).map(([value, note], i) => <span key={i}>{value}{note && <small> {note}</small>}</span>)
             : <span className="off">Jalankan untuk mengukur</span>}
         </div>
       )}
@@ -194,7 +200,7 @@ export function SelectedPart() {
 }
 
 function Palette({ inspect }: { inspect: boolean }) {
-  const { tool, setTool, resetView, clearBoard, setBoard, selected } = useStore();
+  const { tool, setTool, resetView, clearBoard, setBoard, selected } = useStore(useShallow((s) => ({ tool: s.tool, setTool: s.setTool, resetView: s.resetView, clearBoard: s.clearBoard, setBoard: s.setBoard, selected: s.selected })));
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => { if (inspect && selected) scroller.current?.scrollTo({ top: 0 }); }, [inspect, selected]);
   const parts = useParts();
@@ -259,10 +265,12 @@ export function PanelToggle({ side, open, onClick }: { side: 'lesson' | 'code'; 
 }
 
 export function Workbench({ narrow, panels, togglePanel }: { narrow: boolean; panels: Panels; togglePanel: (key: keyof Panels) => void }) {
-  const { tool, pending, hover, notice, running, live, codeError } = useStore();
+  const { tool, pending, hover, notice, running, codeError } = useStore(useShallow((s) => ({ tool: s.tool, pending: s.pending, hover: s.hover, notice: s.notice, running: s.running, codeError: s.codeError })));
+  const warning = useStore((s) => s.live.warnings[0] ?? (s.live.burned.size ? 'Ada LED yang putus. Periksa resistornya.' : null));
+  const probe = useStore((s) => (s.running && s.hover ? s.live.volt(s.hover).toFixed(2) : null));
   const board = useBoard();
   const help = HELP[tool][pending.length] ?? HELP[tool][0];
-  const problem = live.warnings[0] ?? (live.burned.size ? 'Ada LED yang putus. Periksa resistornya.' : null) ?? codeError?.message ?? null;
+  const problem = warning ?? codeError?.message ?? null;
   return (
     <section className="workbench" aria-label="Meja rangkaian">
       {/* semua panel berada di luar area 3D supaya tidak menutupi rangkaian */}
@@ -278,7 +286,7 @@ export function Workbench({ narrow, panels, togglePanel }: { narrow: boolean; pa
         <div className="stage"><Bench /></div>
         <div className="status">
           {problem && <p className="alert" role="alert">{problem}</p>}
-          {hover ? <p className="probe">{describePin(hover, board)}{running ? `: ${live.volt(hover).toFixed(2)} V` : ''}</p>
+          {hover ? <p className="probe">{describePin(hover, board)}{running && probe !== null ? `: ${probe} V` : ''}</p>
             : !problem && <p className="muted">Seret untuk memutar, gulir atau cubit untuk zoom.</p>}
         </div>
         {narrow && <SelectedPart />}

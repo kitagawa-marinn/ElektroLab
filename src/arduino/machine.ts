@@ -6,7 +6,7 @@ import { blankOled, Lcd, Oled, type Screen } from './display.js';
 import { compile, execute, type Host, type Run } from './interpreter.js';
 import { SketchError } from './lexer.js';
 
-const STEP_US = 2; // perkiraan waktu satu perintah
+const STEP_US = 5; // perkiraan waktu satu perintah (digitalWrite di Uno sekitar 4 µs)
 const MAX_STEPS = 20_000; // per panggilan step(), agar UI tidak macet
 const CAP_STEP_US = 2000; // langkah waktu pengisian kapasitor
 
