@@ -39,6 +39,10 @@ input[type='range'] { width: 100%; accent-color: var(--teal); }
 .topbar nav button { background: none; border: 0; border-radius: 0; color: #b9c8d3; border-bottom: 3px solid transparent; border-top: 3px solid transparent; }
 .topbar nav button[aria-current] { color: #fff; border-bottom-color: var(--signal); }
 .actions { margin-left: auto; display: flex; gap: 8px; }
+/* tombol di kanan tidak boleh terpotong; kalau sempit, menu halaman yang mengalah */
+.topbar h1, .topbar .gfx, .topbar .actions { flex: none; }
+.topbar nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.topbar button { white-space: nowrap; }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon-play, .icon-stop { fill: currentColor; width: 15px; height: 15px; }
 .topbar .quiet { background: none; color: #b9c8d3; border-color: #3a4d5c; }
@@ -266,6 +270,7 @@ abbr { text-decoration: none; }
 
 @media (max-width: 1100px) {
   .lab { --l: 240px; --r: 290px; }
+  .topbar { gap: 12px; }
 }
 @media (min-width: 861px) {
   .lab { grid-template-rows: minmax(0, 1fr); }
@@ -321,6 +326,14 @@ abbr { text-decoration: none; }
   .catalog { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 280px minmax(0, 1fr); }
   .catalog nav { flex-direction: row; border: 0; }
   .catalog article { border: 0; }
+}
+
+/* HP kecil: logo disembunyikan dan bilah atas dirapatkan supaya tombol Jalankan utuh */
+@media (max-width: 420px) {
+  .topbar { gap: 6px; padding: 0 8px; }
+  .topbar h1 { display: none; }
+  .topbar nav button { padding: 6px 5px; font-size: 14px; }
+  .topbar .power { font-size: 16px; }
 }
 
 /* halaman Projek */

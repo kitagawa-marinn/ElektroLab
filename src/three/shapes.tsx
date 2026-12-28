@@ -32,17 +32,12 @@ export function Cy({ at, r, h, rTop, axis = 'y', seg = 32, shadow = true, ...loo
   );
 }
 
-const lighten = (hex: string, k: number) => {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * k));
-  return `#${ch.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-};
 
 /** papan sirkuit modul: warna solder mask dengan jalur tembaga samar */
 export function PcbBlk({ at, size, rot, color }: { at: V3; size: V3; rot?: V3; color: string }) {
   return (
     <mesh geometry={boxGeo(...size, Math.min(0.12, Math.min(...size) / 2.6))} position={at} rotation={rot} castShadow receiveShadow>
-      <Pcb color={color} trace={lighten(color, 0.32)} />
+      <Pcb color={color} />
     </mesh>
   );
 }

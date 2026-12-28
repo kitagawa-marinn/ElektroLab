@@ -343,7 +343,7 @@ export function ArduinoModel({ board = 'uno', led13 = 0, powered = false }: { bo
       {/* digabung ulang bila papan atau tingkat grafis berganti */}
       <Baked key={`${board}${lite}`}>
       <mesh geometry={boxGeo(w, 0.6, d, 0.25)} position={[x, -0.3, 0]} receiveShadow castShadow>
-        {board === 'uno' ? <Pcb color="#04646e" trace="#2c9aa4" /> : board === 'nano' ? <Pcb color="#154c9a" trace="#4f86d4" /> : <Pcb color="#15181d" trace="#3b434e" rough={0.4} />}
+        <Pcb color={board === 'uno' ? '#04646e' : board === 'nano' ? '#154c9a' : '#15181d'} rough={board === 'esp32' ? 0.4 : undefined} />
       </mesh>
       {board === 'uno' ? <UnoParts x={x} /> : board === 'nano' ? <NanoParts x={x} /> : <EspParts x={x} />}
       <BoardLeds x={board === 'uno' ? x - 6.2 : board === 'nano' ? x - 7 : x - 5.4} z={board === 'uno' ? -5 : 1} led={led13} powered={powered} />

@@ -71,25 +71,6 @@ export const woodTex = () => make('wood', 512, 512, (g, r) => {
   }
 }, true);
 
-/** papan sirkuit hijau lengkap dengan jalur tembaga samar */
-export function pcbTex(base: string, trace: string) {
-  return make(`pcb${base}${trace}`, 512, 512, (g, r) => {
-    g.fillStyle = base; g.fillRect(0, 0, 512, 512);
-    g.strokeStyle = trace; g.fillStyle = trace; g.globalAlpha = 0.55; g.lineCap = 'round'; g.lineJoin = 'round';
-    for (let i = 0; i < 70; i++) {
-      let x = r() * 512, y = r() * 512;
-      g.lineWidth = 1.5 + r() * 2.5; g.beginPath(); g.moveTo(x, y);
-      for (let k = 0; k < 4; k++) {
-        if (r() > 0.5) x += (r() - 0.5) * 160; else y += (r() - 0.5) * 160;
-        g.lineTo(x, y);
-        if (k % 2) g.lineTo(x + 18 * (r() > 0.5 ? 1 : -1), y + 18);
-      }
-      g.stroke(); g.beginPath(); g.arc(x, y, 3.2 + r() * 1.5, 0, 7); g.fill();
-    }
-    for (let i = 0; i < 90; i++) { g.beginPath(); g.arc(r() * 512, r() * 512, 2, 0, 7); g.fill(); }
-  }, true);
-}
-
 interface M { color: string; rough?: number; opacity?: number; emissive?: string; glow?: number; side?: 0 | 1 | 2 }
 const common = ({ opacity = 1, emissive, glow = 0, side }: M) => ({
   transparent: opacity < 1, opacity, depthWrite: opacity >= 1, emissive: emissive ?? '#000000', emissiveIntensity: glow, side,
@@ -109,11 +90,11 @@ export function Metal(m: M & { metal?: number }) {
     : <meshPhysicalMaterial key="halus" color={m.color} metalness={m.metal ?? 0.9} roughness={m.rough ?? 0.28}
         roughnessMap={brushedTex()} envMapIntensity={1.6} {...common(m)} />;
 }
-/** solder mask papan sirkuit */
-export function Pcb({ color = '#0b6b55', trace = '#3fae8f', rough = 0.38 }: { color?: string; trace?: string; rough?: number }) {
+/** solder mask papan sirkuit: polos dan mengilap. Jalur tembaga acak sengaja tidak digambar karena terlihat seperti goresan. */
+export function Pcb({ color = '#0b6b55', rough = 0.38 }: { color?: string; rough?: number }) {
   return useLite()
-    ? <meshStandardMaterial key="ringan" map={pcbTex(color, trace)} roughness={rough} />
-    : <meshPhysicalMaterial key="halus" map={pcbTex(color, trace)} roughness={rough} clearcoat={0.5} clearcoatRoughness={0.22} envMapIntensity={0.9} />;
+    ? <meshStandardMaterial key="ringan" color={color} roughness={rough} />
+    : <meshPhysicalMaterial key="halus" color={color} roughness={rough} clearcoat={0.5} clearcoatRoughness={0.22} envMapIntensity={0.9} />;
 }
 /** kayu */
 export function Wood({ tint = '#ffffff', rough = 0.65 }: { tint?: string; rough?: number }) {
