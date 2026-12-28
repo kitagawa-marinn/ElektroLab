@@ -30,6 +30,7 @@ export function stripKey(id: string): string {
   }
   if (id.startsWith('r:')) return `rail:${id.split(':')[1]}`;
   if (id.startsWith('ard:GND')) return 'ard:GND';
+  if (id.startsWith('ard:3V3')) return 'ard:3V3';
   return id;
 }
 
@@ -49,7 +50,7 @@ export function describePin(id: string, board: BoardId = 'uno'): string {
     return `Jalur ${rail.endsWith('p') ? '+' : '−'} ${rail.startsWith('t') ? 'atas' : 'bawah'}, kolom ${col}`;
   }
   const spec = BOARDS[board];
-  return `${spec.short === 'ESP32' ? 'ESP32' : 'Arduino'} ${spec.pinLabel(id.slice(4))}`;
+  return `${spec.host} ${spec.pinLabel(id.slice(4))}`;
 }
 
 /** id semua kaki papan yang bisa disambung kabel */

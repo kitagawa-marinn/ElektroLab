@@ -47,7 +47,7 @@ export class Machine {
     this.board = BOARDS[board];
     this.pins = defaultPins(this.board.pinCount);
     this.parts = parts;
-    this.program = execute(compile(code), this.host());
+    this.program = execute(compile(code, this.board.constants), this.host());
   }
 
   setParts(parts: Part[]) {
@@ -213,9 +213,10 @@ export class Machine {
       if (board.inputOnly.includes(valid(pin))) throw new SketchError(`${label(pin)} hanya bisa dipakai sebagai input`, 0);
       return pin;
     };
-    // di Uno/Nano analogRead(0) sama dengan analogRead(A0)
+    // di Arduino analogRead(0) sama dengan analogRead(A0)
     const analogPin = (p: number) => {
-      const pin = valid(!board.wideInt && p < 8 ? p + 14 : p);
+      const [a0, channels] = board.analogAlias ?? [0, 0];
+      const pin = valid(p < channels ? p + a0 : p);
       if (!board.analog.includes(pin)) throw new SketchError(`${label(pin)} tidak bisa dipakai untuk analogRead`, 0);
       return pin;
     };
@@ -226,7 +227,7 @@ export class Machine {
       wideInt: board.wideInt,
       pinMode: (p, mode) => {
         const pin = mode === 1 ? output(p) : valid(p);
-        const pullup = mode === 2 && !board.inputOnly.includes(pin);
+        const pullup = mode === 2 && !board.inputOnly.includes(pin) && !board.noPullup?.includes(pin);
         this.update(pin, { mode: mode === 1 ? 'OUTPUT' : pullup ? 'INPUT_PULLUP' : 'INPUT', pwm: null, tone: null });
       },
       digitalWrite: (p, v) => {

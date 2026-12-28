@@ -1,5 +1,5 @@
 import type { ThreeEvent } from '@react-three/fiber';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { InstancedMesh, Object3D } from 'three';
 import { allHoles, boardPins, COLS, colX, pinPosition, RAIL_Z, ROW_Z, stripKey } from '../sim/board';
 import { BOARDS, type ArdPin, type BoardId } from '../sim/boards';
@@ -131,7 +131,7 @@ export function Highlights() {
   );
 }
 
-function ArdSocket({ name, label, x, z, usable, center }: ArdPin & { center: number }) {
+function ArdSocket({ name, label, x, z, usable, labelSide, center }: ArdPin & { center: number }) {
   const [over, setOver] = useState(false);
   const id = `ard:${name}`;
   const front = z > center;
@@ -152,7 +152,7 @@ function ArdSocket({ name, label, x, z, usable, center }: ArdPin & { center: num
         <boxGeometry args={[0.3, 0.02, 0.3]} />
         <meshStandardMaterial color="#d4b24a" metalness={1} roughness={0.25} />
       </mesh>
-      <Label text={label} position={[0, 0.03, front ? -1.3 : 1.3]} size={label.length > 2 ? 0.62 : 0.8} color="#ffffff" />
+      <Label text={label} position={labelSide ? [labelSide === 'left' ? -1.05 : 1.05, 0.03, 0] : [0, 0.03, front ? -1.3 : 1.3]} size={label.length > 2 ? 0.62 : 0.8} color="#ffffff" />
       {usable && (
         <mesh
           position={[0, 0.7, 0]}
@@ -160,7 +160,7 @@ function ArdSocket({ name, label, x, z, usable, center }: ArdPin & { center: num
           onPointerOut={() => { setOver(false); useStore.getState().setHover(null); }}
           onClick={(e) => { if (e.delta > 6) return; e.stopPropagation(); useStore.getState().clickHole(id); }}
         >
-          <boxGeometry args={[1.18, 0.3, 1.9]} />
+          <boxGeometry args={[1.18, 0.3, labelSide ? 1.18 : 1.9]} />
           <meshBasicMaterial visible={false} />
         </mesh>
       )}
@@ -334,8 +334,129 @@ function EspParts({ x }: { x: number }) {
   );
 }
 
+function MegaParts({ x }: { x: number }) {
+  return (
+    <>
+      <group position={[x - 17.1, 0, -2.8]}>
+        <Blk at={[0, 1.2, 0]} size={[5.6, 2.4, 4.6]} r={0.1} color="#b9bec3" metal={0.9} rough={0.3} />
+        <Blk at={[-2.82, 1.2, 0]} size={[0.1, 1.7, 3.6]} r={0.03} color="#0a0c0e" shadow={false} />
+      </group>
+      <group position={[x - 17.4, 0, 5.8]}>
+        <Blk at={[0, 1.1, 0]} size={[5.2, 2.2, 3.6]} r={0.12} color="#16181b" rough={0.5} />
+        <Cy at={[-2.62, 1.2, 0]} r={0.9} h={0.12} axis="x" color="#050607" />
+      </group>
+      {[x - 12.6, x - 10.4].map((cx) => (
+        <group key={cx} position={[cx, 0, 2.6]}>
+          <Cy at={[0, 0.8, 0]} r={0.95} h={1.6} color="#b9bec3" metal={0.85} rough={0.35} />
+          <Cy at={[0.3, 0.8, 0]} r={0.97} h={1.62} seg={12} color="#101215" shadow={false} />
+        </group>
+      ))}
+      {/* ATmega2560 (QFP 100 kaki), chip USB, kristal */}
+      <group position={[x + 2.6, 0, 1.4]} rotation={[0, Math.PI / 4, 0]}>
+        <Blk at={[0, 0.35, 0]} size={[4.8, 0.7, 4.8]} r={0.06} color="#16181b" />
+        {Array.from({ length: 14 }, (_, i) => [0, 1, 2, 3].map((side) => (
+          <group key={`${i}${side}`} rotation={[0, (side * Math.PI) / 2, 0]}>
+            <Blk at={[-1.95 + i * 0.3, 0.12, 2.52]} size={[0.14, 0.1, 0.42]} r={0.01} color="#cfd3d6" metal={0.9} shadow={false} />
+          </group>
+        )))}
+      </group>
+      <Blk at={[x - 7.6, 0.3, -3.6]} size={[2.4, 0.6, 2.4]} r={0.05} color="#16181b" />
+      <Blk at={[x - 6.8, 0.45, 2.4]} size={[3.2, 0.9, 1.4]} r={0.4} color="#c7ccd1" metal={0.9} rough={0.25} />
+      <group position={[x - 11.6, 0, -4.2]}>
+        <Blk at={[0, 0.35, 0]} size={[2.1, 0.7, 2.1]} r={0.1} color="#bfc4c9" metal={0.85} />
+        <Cy at={[0, 0.9, 0]} r={0.62} h={0.5} color="#c22a22" rough={0.35} />
+      </group>
+      <PinHeader at={[x + 10.4, 0, 1.4]} cols={3} />
+      {[[-4, -5.4], [-3, 5.4], [6.8, 4.6], [8, -4.6], [-1.4, -2.6]].map(([dx, dz], i) => <Smd key={i} at={[x + dx, 0, dz]} tan={i % 2 === 0} />)}
+      {[[-17.6, -9.2], [-17.6, 9.2], [12.6, -7], [12.6, 7]].map(([dx, dz]) => <MountHole key={`${dx}${dz}`} at={[x + dx, 0.03, dz]} />)}
+      <Label text="ARDUINO MEGA 2560" position={[x + 3.6, 0.03, -3.6]} size={1.7} color="#ffffff" />
+      <Label text="PWM 2–13" position={[x - 8, 0.03, -6.6]} size={0.8} color="#cdeff0" />
+      <Label text="SDA 20  SCL 21" position={[x + 9, 0.03, -6.6]} size={0.8} color="#cdeff0" />
+      <Label text="POWER" position={[x - 9, 0.03, 6.6]} size={0.8} color="#cdeff0" />
+      <Label text="ANALOG IN" position={[x + 5, 0.03, 6.6]} size={0.8} color="#cdeff0" />
+    </>
+  );
+}
+
+/** colokan USB kecil di ujung kiri papan */
+function MicroUsb({ x, h = 1.1 }: { x: number; h?: number }) {
+  return (
+    <group position={[x, 0, 0]}>
+      <Blk at={[0, h / 2, 0]} size={[2.6, h, 3]} r={0.25} color="#b9bec3" metal={0.9} rough={0.3} />
+      <Blk at={[-1.32, h / 2, 0]} size={[0.1, h * 0.55, 2.1]} r={0.02} color="#0a0c0e" shadow={false} />
+    </group>
+  );
+}
+
+function PushButton({ at, cap = '#e8ebee' }: { at: [number, number, number]; cap?: string }) {
+  return (
+    <group position={at}>
+      <Blk at={[0, 0.35, 0]} size={[1.5, 0.7, 1.5]} r={0.08} color="#bfc4c9" metal={0.85} />
+      <Cy at={[0, 0.8, 0]} r={0.42} h={0.36} color={cap} rough={0.35} />
+    </group>
+  );
+}
+
+function NodeParts({ x }: { x: number }) {
+  return (
+    <>
+      <MicroUsb x={x - 11} />
+      {[-1.2, 1.2].map((z) => <PushButton key={z} at={[x - 8.4, 0, z]} />)}
+      <Blk at={[x - 5, 0.3, 0]} size={[2.2, 0.6, 2.2]} r={0.05} color="#16181b" />
+      {/* modul ESP-12E berselubung logam dengan antena jalur */}
+      <Blk at={[x + 5.4, 0.2, 0]} size={[9, 0.3, 3.8]} r={0.05} color="#1d3a6b" rough={0.45} />
+      <Blk at={[x + 4, 0.75, 0]} size={[5.4, 0.9, 3.4]} r={0.08} color="#b4bbc1" metal={0.9} rough={0.35} />
+      <Label text="ESP8266" position={[x + 4, 1.23, 0]} size={1.1} color="#33383d" />
+      {[0, 1, 2, 3, 4].map((i) => <Blk key={i} at={[x + 8.4 + (i % 2 ? 0.25 : -0.2), 0.4, -1.2 + i * 0.6]} size={[1.6, 0.06, 0.25]} r={0.01} color="#d6b25a" metal={1} rough={0.3} shadow={false} />)}
+      <Label text="NodeMCU" position={[x - 2, 0.03, -1.7]} size={0.95} color="#ffffff" />
+    </>
+  );
+}
+
+function C3Parts({ x }: { x: number }) {
+  return (
+    <>
+      <MicroUsb x={x - 6.4} h={1} />
+      {[-1.15, 1.15].map((z) => <PushButton key={z} at={[x - 3.8, 0, z]} />)}
+      <Blk at={[x - 0.6, 0.3, 0]} size={[2.6, 0.6, 2.6]} r={0.05} color="#16181b" />
+      <Label text="C3" position={[x - 0.6, 0.62, 0]} size={0.8} color="#bfc4c9" />
+      <Blk at={[x + 6, 0.35, 0]} size={[1.1, 0.7, 2.6]} r={0.08} color="#b3231d" rough={0.4} />
+      <Label text="ESP32-C3" position={[x + 2.9, 0.03, -1.5]} size={0.8} color="#ffffff" />
+    </>
+  );
+}
+
+function PicoParts({ x }: { x: number }) {
+  return (
+    <>
+      <MicroUsb x={x - 12.4} />
+      <PushButton at={[x - 7.6, 0, -0.6]} />
+      <Blk at={[x - 3.8, 0.25, 0]} size={[1.8, 0.5, 1.6]} r={0.04} color="#16181b" />
+      {/* chip RP2040 */}
+      <Blk at={[x - 0.2, 0.3, 0]} size={[3, 0.6, 3]} r={0.05} color="#16181b" />
+      <Label text="RP2040" position={[x - 0.2, 0.62, 0]} size={0.6} color="#bfc4c9" />
+      <Blk at={[x + 2.8, 0.35, 0]} size={[1.4, 0.7, 1.1]} r={0.2} color="#c7ccd1" metal={0.9} rough={0.25} />
+      {[-1.2, 0, 1.2].map((z) => <Cy key={z} at={[x + 11.6, 0.08, z]} r={0.36} h={0.14} color="#d4b24a" metal={1} rough={0.3} shadow={false} />)}
+      {[[-5.8, -2.4], [-5.8, 2.2], [4.6, -2.2], [-2.2, 2.6]].map(([dx, dz], i) => <Smd key={i} at={[x + dx, 0, dz]} tan={i % 2 === 0} />)}
+      <Label text="Raspberry Pi Pico" position={[x + 7.4, 0.03, 0]} size={0.95} color="#ffffff" />
+    </>
+  );
+}
+
+/** tampilan tiap papan: warna solder mask, isi, dan letak LED (geser x dari tengah, z) */
+const LOOKS: Record<BoardId, { color: string; rough?: number; Parts: (p: { x: number }) => ReactNode; led: [number, number] }> = {
+  uno: { color: '#04646e', Parts: UnoParts, led: [-6.2, -5] },
+  nano: { color: '#154c9a', Parts: NanoParts, led: [-7, 1] },
+  mega: { color: '#04646e', Parts: MegaParts, led: [-6, -1.4] },
+  esp32: { color: '#15181d', rough: 0.4, Parts: EspParts, led: [-5.4, 1] },
+  esp32c3: { color: '#14161a', rough: 0.4, Parts: C3Parts, led: [2, 1.1] },
+  nodemcu: { color: '#17212e', rough: 0.42, Parts: NodeParts, led: [-2.8, 1.2] },
+  pico: { color: '#0d6b3d', Parts: PicoParts, led: [-10, 1.4] },
+};
+
 export function ArduinoModel({ board = 'uno', led13 = 0, powered = false }: { board?: BoardId; led13?: number; powered?: boolean }) {
   const spec = BOARDS[board];
+  const look = LOOKS[board];
   const { x, z, w, d } = spec.body;
   const lite = useLite();
   return (
@@ -343,10 +464,10 @@ export function ArduinoModel({ board = 'uno', led13 = 0, powered = false }: { bo
       {/* digabung ulang bila papan atau tingkat grafis berganti */}
       <Baked key={`${board}${lite}`}>
       <mesh geometry={boxGeo(w, 0.6, d, 0.25)} position={[x, -0.3, 0]} receiveShadow castShadow>
-        <Pcb color={board === 'uno' ? '#04646e' : board === 'nano' ? '#154c9a' : '#15181d'} rough={board === 'esp32' ? 0.4 : undefined} />
+        <Pcb color={look.color} rough={look.rough} />
       </mesh>
-      {board === 'uno' ? <UnoParts x={x} /> : board === 'nano' ? <NanoParts x={x} /> : <EspParts x={x} />}
-      <BoardLeds x={board === 'uno' ? x - 6.2 : board === 'nano' ? x - 7 : x - 5.4} z={board === 'uno' ? -5 : 1} led={led13} powered={powered} />
+      <look.Parts x={x} />
+      <BoardLeds x={x + look.led[0]} z={look.led[1]} led={led13} powered={powered} />
       {spec.pins.map((pin) => <ArdSocket key={pin.name} {...pin} center={z} />)}
       </Baked>
     </group>

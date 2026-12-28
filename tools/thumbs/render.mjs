@@ -9,7 +9,7 @@ const out = new URL('../../src/ui/thumbs/', import.meta.url);
 mkdirSync(out, { recursive: true });
 
 const ids = ['wire', 'resistor', 'led', 'rgb', 'button', 'switch', 'pot', 'buzzer', 'ldr', 'capacitor', 'diode', 'transistor',
-  'battery', 'motor', 'relay', 'servo', 'lcd', 'oled', 'ultrasonic', 'dht', 'pir', 'gas', 'soil', 'uno', 'nano', 'esp32', 'breadboard'];
+  'battery', 'motor', 'relay', 'servo', 'lcd', 'oled', 'ultrasonic', 'dht', 'pir', 'gas', 'soil', 'uno', 'nano', 'mega', 'esp32', 'esp32c3', 'nodemcu', 'pico', 'breadboard'];
 const only = process.argv.slice(2);
 
 const server = await createServer({ logLevel: 'error' });

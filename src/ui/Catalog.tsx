@@ -27,6 +27,18 @@ const ITEMS: Item[] = [
   { id: 'esp32', name: 'ESP32 DevKit', use: 'Mikrokontroler 32 bit yang cepat, dengan WiFi dan Bluetooth.',
     facts: [['Tegangan pin', '3,3 V, tidak tahan 5 V'], ['analogRead', '0–4095 (12 bit)'], ['I2C', 'SDA di GPIO21, SCL di GPIO22'], ['Hanya input', 'GPIO 34, 35, 36, 39'], ['LED di papan', 'GPIO2']],
     tip: 'WiFi dan Bluetooth belum disimulasikan di ElektroLab.' },
+  { id: 'mega', name: 'Arduino Mega 2560', use: 'Arduino berukuran besar untuk projek yang butuh banyak pin.',
+    facts: [['Tegangan kerja', '5 V'], ['Pin digital', '0–53, PWM di 2–13 dan 44–46'], ['Pin analog', 'A0–A15'], ['I2C', 'SDA di pin 20, SCL di pin 21']],
+    tip: 'SDA dan SCL di Mega berbeda dengan Uno. Pindahkan kabel LCD atau OLED ke pin 20 dan 21.' },
+  { id: 'esp32c3', name: 'ESP32-C3 Super Mini', use: 'ESP32 seukuran ibu jari dengan WiFi dan Bluetooth.',
+    facts: [['Tegangan pin', '3,3 V, tidak tahan 5 V'], ['analogRead', 'GPIO0–4, 0–4095'], ['I2C', 'SDA di GPIO8, SCL di GPIO9'], ['LED di papan', 'GPIO8, menyala saat LOW']],
+    tip: 'WiFi dan Bluetooth belum disimulasikan di ElektroLab.' },
+  { id: 'nodemcu', name: 'NodeMCU ESP8266', use: 'Papan WiFi murah yang populer untuk projek rumah pintar.',
+    facts: [['Tegangan pin', '3,3 V, tidak tahan 5 V'], ['Nama pin', 'tulis D0–D8 di kode'], ['Pin analog', 'hanya A0, 0–1023'], ['I2C', 'SDA di D2, SCL di D1'], ['LED di papan', 'D4, menyala saat LOW']],
+    tip: 'D3, D4, dan D8 ikut menentukan cara papan menyala. Untuk awal, pakai D1, D2, D5, D6, atau D7. WiFi belum disimulasikan.' },
+  { id: 'pico', name: 'Raspberry Pi Pico', use: 'Mikrokontroler RP2040 yang bisa diprogram dengan Arduino IDE.',
+    facts: [['Tegangan pin', '3,3 V, tidak tahan 5 V'], ['Pin digital', 'GP0–GP22 dan GP26–GP28'], ['Pin analog', 'A0–A2 (GP26–GP28)'], ['I2C', 'SDA di GP4, SCL di GP5'], ['LED di papan', 'GP25']],
+    tip: 'Di simulator, Pico diprogram dengan sketch Arduino (bukan MicroPython).' },
   { id: 'breadboard', name: 'Breadboard', use: 'Papan untuk merangkai tanpa solder.',
     facts: [['Kolom a–e', 'lima lubang tersambung'], ['Kolom f–j', 'lima lubang tersambung, terpisah dari a–e'], ['Jalur + dan −', 'tersambung mendatar']],
     tip: 'Dua kaki komponen di kolom yang sama berarti korslet, arus tidak melewati komponen itu.' },
@@ -143,8 +155,9 @@ export function Catalog() {
   const [id, setId] = useState('led');
   const lite = useLite();
   const item = ITEMS.find((i) => i.id === id)!;
-  const boardId: BoardId | null = id === 'arduino' ? 'uno' : id === 'nano' || id === 'esp32' ? id : null;
-  const view = id === 'arduino' ? { pos: [0, 30, 26], min: 12, y: 0 } : id === 'nano' || id === 'esp32' ? { pos: [0, 28, 26], min: 10, y: 0 }
+  const boardId: BoardId | null = id === 'arduino' ? 'uno' : id in BOARDS ? (id as BoardId) : null;
+  const wide = boardId ? BOARDS[boardId].body.w : 0;
+  const view = boardId ? { pos: [0, 30, 26], min: 10, y: 0, far: wide > 30 ? 1.3 : wide < 18 ? 0.75 : 1 }
     : id === 'battery' ? { pos: [10, 13, 20], min: 10, y: 3 } : id === 'relay' || id === 'motor' || id === 'capacitor' || id === 'rgb' ? { pos: [7, 9, 13], min: 6, y: 1.8 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
     : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'oled' ? { pos: [6, 11, 21], min: 8, y: 3.5 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
     : ['dht', 'pir', 'gas', 'soil'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
@@ -160,7 +173,7 @@ export function Catalog() {
         ))}
       </nav>
       <div className="viewer" aria-label={`Model 3D ${item.name}. Seret untuk memutar.`}>
-        <Canvas key={`${id}${lite}`} {...canvasQuality(lite, false)} camera={{ fov: 38, position: view.pos as [number, number, number] }}>
+        <Canvas key={`${id}${lite}`} {...canvasQuality(lite, false)} camera={{ fov: 38, position: view.pos.map((v) => v * ('far' in view ? view.far! : 1)) as [number, number, number] }}>
           <Throttle />
           <color attach="background" args={['#1f3a52']} />
           <Studio intensity={1.1} />

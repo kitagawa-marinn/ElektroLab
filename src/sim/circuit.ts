@@ -204,7 +204,18 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
         break;
     }
   }
-  const pinNodes = board.io.map((pin) => ({ pin, n: node(`ard:${board.pinName(pin)}`) }));
+  // pin yang tidak disambung ke apa pun tidak ikut dihitung: matriksnya jadi jauh lebih kecil (penting untuk Mega)
+  const touched = new Set<string>();
+  for (const p of parts) for (const q of p.pins) touched.add(find(stripKey(q)));
+  const pinNodes: { pin: number; n: number }[] = [];
+  const floating = new Map<string, number>();
+  for (const pin of board.io) {
+    const key = `ard:${board.pinName(pin)}`;
+    if (touched.has(find(key))) { pinNodes.push({ pin, n: node(key) }); continue; }
+    const p = pins[pin];
+    const duty = p.mode === 'OUTPUT' ? p.pwm ?? p.value : p.mode === 'INPUT_PULLUP' ? 1 : 0;
+    floating.set(find(key), duty * board.logic);
+  }
 
   // 3. irisan waktu PWM: tiap irisan diselesaikan sendiri lalu dirata-rata
   const cuts = new Set([0, 1]);
@@ -406,7 +417,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     const root = find(stripKey(id));
     if (root === gndRoot) return 0;
     const n = index.get(root);
-    if (n === undefined) return 0;
+    if (n === undefined) return floating.get(root) ?? 0;
     return slices.reduce((acc, s) => acc + (s.V[n] ?? 0) * s.weight, 0);
   };
   return { volt, parts: result, warnings, powered, engaged, net: (id) => find(stripKey(id)) };

@@ -73,7 +73,7 @@ export function lex(source: string, includes: Set<string> = new Set()): Token[] 
       macros.set(m[1], scan(m[3], n + 1));
     } else if (directive === 'include') {
       const name = rest.match(/^[<"]([\w.]+)[>"]/)?.[1];
-      if (/^(WiFi|Bluetooth|BLE)/i.test(name ?? '')) throw new SketchError('WiFi dan Bluetooth belum disimulasikan', n + 1);
+      if (/WiFi|Bluetooth|^BLE/i.test(name ?? '')) throw new SketchError('WiFi dan Bluetooth belum disimulasikan', n + 1);
       if (!name || !LIBRARIES.includes(name)) throw new SketchError(`Library ${name ?? ''} belum tersedia di simulator`, n + 1);
       includes.add(name);
     } else {

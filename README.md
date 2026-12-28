@@ -3,7 +3,9 @@
 Platform web untuk belajar elektronika dan Arduino (SMP/SMA/SMK): rangkai komponen 3D di breadboard,
 tulis sketch, lalu lihat hasilnya. Simulasi berjalan di browser; akun kelas memakai satu fungsi server.
 
-- Board: Arduino Uno, Arduino Nano, dan ESP32 DevKit (logika 3,3 V, ADC 12 bit, int 32 bit).
+- Board 5 V: Arduino Uno, Nano, dan Mega 2560.
+- Board 3,3 V (int 32 bit): ESP32 DevKit, ESP32-C3 Super Mini, NodeMCU ESP8266, dan Raspberry Pi Pico
+  (ditulis dengan sketch Arduino, bukan MicroPython).
 - Komponen: kabel, resistor, LED, LED RGB, tombol, sakelar geser, potensiometer, buzzer, LDR, kapasitor,
   dioda, transistor NPN, baterai 9V, motor DC, modul relay, servo, LCD 16x2 I2C, ultrasonik HC-SR04,
   DHT11, PIR, gas MQ-2, dan kelembapan tanah.
@@ -68,9 +70,10 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 - Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Belum ada induktor, PNP, atau MOSFET.
 - Transistor dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
   sehingga lonjakan tegangan saat dimatikan tidak disimulasikan.
-- ESP32: WiFi, Bluetooth, DAC, sensor sentuh, dan `ledc` belum didukung.
+- ESP32, ESP8266, dan Pico: WiFi, Bluetooth, DAC, sensor sentuh, `ledc`, dan PIO belum didukung.
 - Modul disederhanakan: sensor gas dan tanah hanya keluaran analog, LCD selalu 16x2 di pin I2C
-  bawaan (A4/A5, atau GPIO21/22 di ESP32).
+  bawaan board (SDA/SCL): Uno dan Nano A4/A5, Mega 20/21, ESP32 GPIO21/22, ESP32-C3 GPIO8/9,
+  NodeMCU D2/D1, Pico GP4/GP5.
 - Pin `INPUT` yang tidak tersambung selalu terbaca `LOW` (di papan asli nilainya acak).
 - Tombol disederhanakan menjadi 2 kaki. Timing hanya perkiraan, tidak setara chip asli.
 - Rekap guru menunjukkan rangkaian yang lulus uji, bukan bukti bahwa siswa mengerjakannya sendiri.

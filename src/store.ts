@@ -230,7 +230,7 @@ export const useStore = create<State>((set, get) => {
       const next = mergeLive(get().live, {
           readings: sol.parts, volt: sol.volt, warnings: [...sol.warnings, ...machine.hints()], burned: new Set(machine.burned),
           powered: sol.powered, engaged: sol.engaged, angles: new Map(machine.angles), screens: machine.screens(),
-          serial: machine.serial, led13: builtin.mode === 'OUTPUT' ? builtin.pwm ?? builtin.value : 0, seconds: Math.floor(machine.time / 1e6),
+          serial: machine.serial, led13: builtin.mode !== 'OUTPUT' ? 0 : machine.board.ledActiveLow ? 1 - (builtin.pwm ?? builtin.value) : builtin.pwm ?? builtin.value, seconds: Math.floor(machine.time / 1e6),
       }, get().hover);
       if (next) set({ live: next });
       const error = machine.error;

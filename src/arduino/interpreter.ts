@@ -124,7 +124,8 @@ const wider = (a: Type, b: Type): Type => {
 const COMPARE = ['==', '!=', '<', '>', '<=', '>=', '&&', '||'];
 
 /** Pemeriksaan sebelum jalan: nama yang belum dideklarasikan + tipe tiap ekspresi. */
-function check(program: Program) {
+/** `board`: nama tambahan milik papan (contoh D1 di NodeMCU) */
+function check(program: Program, board: Record<string, number>) {
   const scopes: Map<string, { type: Type; array: boolean; isConst: boolean; grid?: boolean }>[] = [new Map()];
   const lookup = (name: string) => {
     for (let i = scopes.length - 1; i >= 0; i--) {
@@ -145,6 +146,7 @@ function check(program: Program) {
           if (s && OBJECT_TYPES.includes(s.type)) fail(`"${e.name}" adalah objek, panggil perintahnya seperti ${e.name}.begin()`, e.line);
           if (s) return s.type;
           if (e.name in CONSTANTS) return CONSTANTS[e.name][1];
+          if (Object.hasOwn(board, e.name)) return 'int';
           if (e.name === 'Serial') return 'bool';
           return fail(`"${e.name}" belum dideklarasikan (periksa ejaan dan huruf besar/kecil)`, e.line);
         }
@@ -258,9 +260,9 @@ function check(program: Program) {
     if (!program.funcs.has(name)) fail(`Fungsi void ${name}() wajib ada`, 1);
 }
 
-export function compile(source: string): Program {
+export function compile(source: string, constants: Record<string, number> = {}): Program {
   const program = parse(source);
-  check(program);
+  check(program, constants);
   return program;
 }
 
