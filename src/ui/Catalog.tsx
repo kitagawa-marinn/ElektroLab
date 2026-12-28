@@ -8,6 +8,7 @@ import { ArduinoModel, Breadboard } from '../three/Boards';
 import { Studio } from '../three/materials';
 import { Throttle, canvasQuality, useLite } from '../three/quality';
 import { bandColors, PartView } from '../three/Parts';
+import { thumb } from './thumbs';
 
 interface Item {
   id: string; name: string; use: string;
@@ -151,7 +152,12 @@ export function Catalog() {
   return (
     <main className="catalog">
       <nav aria-label="Daftar komponen">
-        {ITEMS.map((i) => <button key={i.id} aria-pressed={i.id === id} onClick={() => setId(i.id)}>{i.name}</button>)}
+        {ITEMS.map((i) => (
+          <button key={i.id} aria-pressed={i.id === id} onClick={() => setId(i.id)}>
+            <img src={thumb(i.id === 'arduino' ? 'uno' : i.id)} alt="" />
+            {i.name}
+          </button>
+        ))}
       </nav>
       <div className="viewer" aria-label={`Model 3D ${item.name}. Seret untuk memutar.`}>
         <Canvas key={`${id}${lite}`} {...canvasQuality(lite, false)} camera={{ fov: 38, position: view.pos as [number, number, number] }}>

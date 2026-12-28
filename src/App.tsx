@@ -5,6 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore } from './store';
 import { isProjectId } from './projects/projects';
 import { Catalog } from './ui/Catalog';
+import { Icon } from './ui/icons';
 import { ClassPage } from './ui/ClassPage';
 import { CodePanel } from './ui/CodePanel';
 import { LessonPanel } from './ui/LessonPanel';
@@ -71,7 +72,7 @@ export function App() {
         {page === 'lab' && (
           <div className="actions">
             <button className="quiet" aria-pressed={muted} onClick={() => setMuted(!muted)}>{muted ? 'Suara mati' : 'Suara nyala'}</button>
-            <button className={running ? 'power stop' : 'power'} onClick={running ? stop : run}>{running ? 'Berhenti' : 'Jalankan'}</button>
+            <button className={running ? 'power stop' : 'power'} onClick={running ? stop : run}><Icon name={running ? 'stop' : 'play'} />{running ? 'Berhenti' : 'Jalankan'}</button>
           </div>
         )}
       </header>

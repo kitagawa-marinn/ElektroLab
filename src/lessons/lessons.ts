@@ -564,7 +564,7 @@ void loop() {
       'Servo adalah motor yang bisa diarahkan ke sudut tertentu, 0 sampai 180 derajat.',
       'Pakai library Servo: #include <Servo.h>, lalu servo.attach(pin) dan servo.write(sudut).',
     ],
-    steps: ['Ambil servo dari tombol Sensor & modul.', 'SIG ke D9, VCC ke 5V, GND ke GND. Jalur + dan − memudahkan pembagian daya.', 'Tulis kode, beri jeda di tiap sudut.'],
+    steps: ['Ambil Servo dari laci komponen, kelompok Keluaran.', 'SIG ke D9, VCC ke 5V, GND ke GND. Jalur + dan − memudahkan pembagian daya.', 'Tulis kode, beri jeda di tiap sudut.'],
     hint: 'Tiap servo.write() butuh delay() supaya sempat bergerak.',
     usesCode: true,
     starter: `#include <Servo.h>

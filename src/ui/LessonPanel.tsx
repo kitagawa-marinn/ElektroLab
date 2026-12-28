@@ -34,10 +34,11 @@ export function LessonPanel() {
           ))}
         </select>
       </label>
+      <progress className="done" value={done.length} max={graded.length} aria-label="Misi selesai" />
       <h2>{lesson.title}</h2>
       <p className="goal">{lesson.goal}</p>
       {lesson.theory.map((t) => <p key={t}>{t}</p>)}
-      <ol>{lesson.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+      <ol className="todo">{lesson.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       <div className="row">
         {lesson.check && <button className="btn primary" onClick={check}>Cek jawaban</button>}
         <button className="btn" onClick={() => setHint(hint === lesson.id ? null : lesson.id)} aria-expanded={hint === lesson.id}>Petunjuk</button>

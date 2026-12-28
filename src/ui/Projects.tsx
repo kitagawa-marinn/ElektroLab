@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { boardName, PROJECTS, type Project } from '../projects/projects';
-import { useStore } from '../store';
+import { PART_NAME, useStore } from '../store';
+import { thumb } from './thumbs';
 
 type Tab = 'bahan' | 'alat' | 'rakit' | 'uji';
 const TABS: [Tab, string][] = [['bahan', 'Bahan'], ['alat', 'Alat'], ['rakit', 'Perakitan'], ['uji', 'Uji di web']];
@@ -25,9 +26,13 @@ export function Projects({ openLab }: { openLab: () => void }) {
         {shown.map((p) => (
           <li key={p.id}>
             <button className="project-card" onClick={() => setId(p.id)}>
-              <span className={`level ${p.level.toLowerCase()}`}>{p.level}</span>
+              <span className="shelf" role="img" aria-label={`Komponen: ${partsOf(p).map((t) => PART_NAME[t]).join(', ')}`}>
+                <img className="main" src={thumb(p.board)} alt="" />
+                {partsOf(p).slice(0, 4).map((t) => <img key={t} src={thumb(t)} alt="" />)}
+              </span>
               <strong>{p.title}</strong>
               <span>{p.summary}</span>
+              <span className={`level ${p.level.toLowerCase()}`}>{p.level}</span>
               <small className="muted">{p.minutes} menit · {p.steps.length} langkah · {p.materials.length} bahan</small>
             </button>
           </li>
@@ -36,6 +41,12 @@ export function Projects({ openLab }: { openLab: () => void }) {
     </main>
   );
 }
+
+/** jenis komponen utama projek, yang paling khas (bukan kabel/resistor) didahulukan */
+const COMMON = ['resistor', 'led', 'button'];
+const partsOf = (p: Project) => [...new Set(p.parts.map((q) => q.type))]
+  .filter((t) => t !== 'wire')
+  .sort((a, b) => Number(COMMON.includes(a)) - Number(COMMON.includes(b)));
 
 function Detail({ project, back, openLab }: { project: Project; back: () => void; openLab: () => void }) {
   const [tab, setTab] = useState<Tab>('bahan');

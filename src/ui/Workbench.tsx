@@ -1,23 +1,18 @@
 // Bilah alat, inspektur ("multimeter"), dan pesan di atas meja 3D.
 import { describePin } from '../sim/board';
-import { BOARD_IDS, BOARDS, type BoardId } from '../sim/boards';
 import { R_BUZZER, R_MOTOR, type Reading } from '../sim/circuit';
 import { ldrOhms, type LedColor, type Part } from '../sim/types';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { PART_NAME, useBoard, useParts, useStore, WIRE_COLORS, type Tool } from '../store';
+import { thumb } from './thumbs';
+import { Tray } from './Tray';
 import { MODULE_PINS, type PartProps, type PartType } from '../sim/types';
 import { Bench } from '../three/Bench';
 import { LED_HEX } from '../three/Parts';
 import { ScreenView } from './ScreenView';
 
-const TOOL_GROUPS: { title: string; tools: [Tool, string][] }[] = [
-  { title: 'Alat', tools: [['select', 'Pilih'], ['delete', 'Hapus']] },
-  { title: 'Komponen', tools: [['wire', 'Kabel'], ['resistor', 'Resistor'], ['led', 'LED'], ['rgb', 'LED RGB'], ['button', 'Tombol'], ['switch', 'Sakelar'], ['pot', 'Potensio'], ['buzzer', 'Buzzer'], ['ldr', 'LDR']] },
-  { title: 'Elektronika', tools: [['capacitor', 'Kapasitor'], ['diode', 'Dioda'], ['transistor', 'Transistor'], ['battery', 'Baterai'], ['motor', 'Motor DC'], ['relay', 'Relay']] },
-  { title: 'Sensor & modul', tools: [['servo', 'Servo'], ['lcd', 'LCD'], ['oled', 'OLED'], ['ultrasonic', 'Ultrasonik'], ['dht', 'Suhu'], ['pir', 'Gerak'], ['gas', 'Gas'], ['soil', 'Tanah']] },
-];
-const moduleHelp = (type: PartType): [string] => [`${PART_NAME[type]}: klik lubang paling kiri. Kaki: ${MODULE_PINS[type]!.join(', ')}.`];
+const moduleHelp = (type: PartType): [string] => [`Klik lubang paling kiri. Kaki: ${MODULE_PINS[type]!.join(', ')}.`];
 
 /** penggeser untuk "dunia nyata" di sekitar sensor */
 const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; min: number; max: number; step: number; show: (v: number) => string }[]>> = {
@@ -40,7 +35,7 @@ const HELP: Record<Tool, [string, string?]> = {
   resistor: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
   led: ['Klik lubang untuk anoda (+, kaki panjang).', 'Klik lubang untuk katoda (−).'],
   button: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
-  pot: ['Klik lubang paling kiri; potensiometer memakai 3 kolom.'],
+  pot: ['Klik lubang paling kiri. Memakai 3 kolom.'],
   buzzer: ['Klik lubang untuk kaki (+).', 'Klik lubang untuk kaki (−).'],
   ldr: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
   servo: moduleHelp('servo'), lcd: moduleHelp('lcd'), oled: moduleHelp('oled'), ultrasonic: moduleHelp('ultrasonic'), dht: moduleHelp('dht'),
@@ -80,7 +75,7 @@ function Options() {
     );
   if (tool === 'wire')
     return (
-      <div className="options">Warna kabel
+      <div className="options">Warna
         {WIRE_COLORS.map((c) => (
           <button key={c} className="swatch" style={{ background: c }} aria-pressed={wireColor === c} aria-label={`warna ${c}`} onClick={() => setOption({ wireColor: c })} />
         ))}
@@ -196,58 +191,7 @@ function Inspector({ part }: { part: Part }) {
 export function SelectedPart() {
   const selected = useStore((s) => s.selected);
   const part = useParts().find((p) => p.id === selected);
-  return part ? <Inspector part={part} /> : null;
-}
-
-function Palette({ inspect }: { inspect: boolean }) {
-  const { tool, setTool, resetView, clearBoard, setBoard, selected } = useStore(useShallow((s) => ({ tool: s.tool, setTool: s.setTool, resetView: s.resetView, clearBoard: s.clearBoard, setBoard: s.setBoard, selected: s.selected })));
-  const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (inspect && selected) scroller.current?.scrollTo({ top: 0 }); }, [inspect, selected]);
-  const parts = useParts();
-  const board = useBoard();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const exportCircuit = () => {
-    const { name, text } = useStore.getState().exportFile();
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    Object.assign(document.createElement('a'), { href: url, download: name }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  const importCircuit = async (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > 200_000) return useStore.setState({ notice: 'Impor gagal: file terlalu besar.' });
-    if (parts.length && !confirm('Ganti rangkaian dan kode di papan dengan isi file?')) return;
-    useStore.getState().importFile(await file.text());
-  };
-  return (
-    <div className="palette" ref={scroller}>
-      {inspect && <SelectedPart />}
-      <div className="kit" role="toolbar" aria-label="Alat">
-        <div className="group board" role="group" aria-label="Board">
-          <h3>Board</h3>
-          <select value={board} aria-label="Jenis board" onChange={(e) => setBoard(e.target.value as BoardId)}>
-            {BOARD_IDS.map((id) => <option key={id} value={id}>{BOARDS[id].short}</option>)}
-          </select>
-        </div>
-        {TOOL_GROUPS.map((group) => (
-          <div className="group" key={group.title} role="group" aria-label={group.title}>
-            <h3>{group.title}</h3>
-            {group.tools.map(([id, label]) => (
-              <button key={id} aria-pressed={tool === id} title={id in PART_NAME ? PART_NAME[id as PartType] : label} onClick={() => setTool(id)}>{label}</button>
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="group files" role="group" aria-label="Papan">
-        <h3>Papan</h3>
-        <button onClick={resetView} title="Atur ulang pandangan">Pusatkan</button>
-        <button onClick={() => { if (parts.length && confirm('Cabut semua komponen dari papan?')) clearBoard(); }} title="Cabut semua komponen">Kosongkan</button>
-        <button onClick={exportCircuit} title="Simpan rangkaian ke file">Ekspor</button>
-        <button onClick={() => fileInput.current?.click()} title="Buka rangkaian dari file">Impor</button>
-        <input ref={fileInput} type="file" accept=".json,application/json" hidden
-          onChange={(e) => { void importCircuit(e.target.files?.[0]); e.target.value = ''; }} />
-      </div>
-    </div>
-  );
+  return part ? <Inspector key={part.id} part={part} /> : null;
 }
 
 export type Panels = { lesson: boolean; code: boolean };
@@ -265,12 +209,24 @@ export function PanelToggle({ side, open, onClick }: { side: 'lesson' | 'code'; 
 }
 
 export function Workbench({ narrow, panels, togglePanel }: { narrow: boolean; panels: Panels; togglePanel: (key: keyof Panels) => void }) {
-  const { tool, pending, hover, notice, running, codeError } = useStore(useShallow((s) => ({ tool: s.tool, pending: s.pending, hover: s.hover, notice: s.notice, running: s.running, codeError: s.codeError })));
+  const { tool, setTool, pending, hover, notice, running, codeError } = useStore(useShallow((s) => ({ tool: s.tool, setTool: s.setTool, pending: s.pending, hover: s.hover, notice: s.notice, running: s.running, codeError: s.codeError })));
   const warning = useStore((s) => s.live.warnings[0] ?? (s.live.burned.size ? 'Ada LED yang putus. Periksa resistornya.' : null));
   const probe = useStore((s) => (s.running && s.hover ? s.live.volt(s.hover).toFixed(2) : null));
   const board = useBoard();
   const help = HELP[tool][pending.length] ?? HELP[tool][0];
   const problem = warning ?? codeError?.message ?? null;
+  const part = tool === 'select' || tool === 'delete' ? null : tool;
+  const [drawer, setDrawer] = useState(false);
+  // Esc: tutup laci, lalu kembali ke alat Pilih (kecuali sedang mengetik)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || (e.target as HTMLElement).closest('textarea, select, input:not([type="search"])')) return;
+      if (drawer) setDrawer(false);
+      else useStore.getState().setTool('select');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawer]);
   return (
     <section className="workbench" aria-label="Meja rangkaian">
       {/* semua panel berada di luar area 3D supaya tidak menutupi rangkaian */}
@@ -278,8 +234,20 @@ export function Workbench({ narrow, panels, togglePanel }: { narrow: boolean; pa
         <div className="bar">
           <PanelToggle side="lesson" open={panels.lesson} onClick={() => togglePanel('lesson')} />
           <div className="say">
+            {part && <img className="hand" src={thumb(part)} alt="" />}
+            <div className="words">
+              <p className="what">
+                <b>{part ? PART_NAME[part] : tool === 'delete' ? 'Hapus' : 'Pilih'}</b>
+                {HELP[tool].length === 2 && (
+                  <span className="dots" role="img" aria-label={`Langkah ${pending.length + 1} dari 2`}>
+                    <i className="on" /><i className={pending.length ? 'on' : ''} />
+                  </span>
+                )}
+              </p>
+              <p className={notice ? 'help warn' : 'help'} title={notice ?? help} aria-live="polite">{notice ?? help}</p>
+            </div>
             <Options />
-            <p className="help">{notice ?? help}</p>
+            {tool !== 'select' && <button className="cancel" onClick={() => setTool('select')} title="Batal (Esc)">Batal</button>}
           </div>
           <PanelToggle side="code" open={panels.code} onClick={() => togglePanel('code')} />
         </div>
@@ -290,8 +258,8 @@ export function Workbench({ narrow, panels, togglePanel }: { narrow: boolean; pa
             : !problem && <p className="muted">Seret untuk memutar, gulir atau cubit untuk zoom.</p>}
         </div>
         {narrow && <SelectedPart />}
-        {/* saat panel Kode tertutup, pengatur komponen pindah ke kolom alat */}
-        <Palette inspect={!narrow && !panels.code} />
+        {/* saat panel Kode tertutup, pengatur komponen pindah ke atas laci */}
+        <Tray open={drawer} setOpen={setDrawer} inspector={!narrow && !panels.code && <SelectedPart />} />
       </div>
     </section>
   );
