@@ -14,6 +14,10 @@ import { ScreenView } from './ScreenView';
 
 const moduleHelp = (type: PartType): [string] => [`Klik lubang paling kiri. Kaki: ${MODULE_PINS[type]!.join(', ')}.`];
 
+/** kotak centang untuk sensor yang hanya tahu "ada" atau "tidak ada" */
+const DETECT: Partial<Record<PartType, string>> = {
+  ir: 'Ada benda di depan sensor', flame: 'Ada api di dekat sensor', magnet: 'Magnet didekatkan ke sensor',
+};
 /** penggeser untuk "dunia nyata" di sekitar sensor */
 const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; min: number; max: number; step: number; show: (v: number) => string }[]>> = {
   ultrasonic: [{ key: 'distance', label: 'Jarak benda', min: 2, max: 200, step: 1, show: (v) => `${v} cm` }],
@@ -23,6 +27,13 @@ const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; 
   ],
   gas: [{ key: 'gas', label: 'Kadar gas', min: 0, max: 1, step: 0.01, show: (v) => `${Math.round(v * 100)}%` }],
   soil: [{ key: 'moisture', label: 'Air di tanah', min: 0, max: 1, step: 0.01, show: (v) => `${Math.round(v * 100)}%` }],
+  lm35: [{ key: 'temperature', label: 'Suhu', min: 0, max: 100, step: 1, show: (v) => `${v} °C` }],
+  dht22: [
+    { key: 'temperature', label: 'Suhu', min: -10, max: 60, step: 0.5, show: (v) => `${v} °C` },
+    { key: 'humidity', label: 'Kelembapan', min: 0, max: 100, step: 0.5, show: (v) => `${v}%` },
+  ],
+  sound: [{ key: 'sound', label: 'Kerasnya suara', min: 0, max: 1, step: 0.01, show: (v) => `${Math.round(v * 100)}%` }],
+  water: [{ key: 'level', label: 'Sensor terendam', min: 0, max: 1, step: 0.01, show: (v) => `${Math.round(v * 100)}%` }],
 };
 export const RESISTORS = [100, 220, 330, 1000, 4700, 10000, 100000];
 export const formatOhms = (r: number) => (r >= 1000 ? `${+(r / 1000).toFixed(1)} kΩ` : `${Math.round(r)} Ω`);
@@ -40,6 +51,8 @@ const HELP: Record<Tool, [string, string?]> = {
   ldr: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
   servo: moduleHelp('servo'), lcd: moduleHelp('lcd'), oled: moduleHelp('oled'), ultrasonic: moduleHelp('ultrasonic'), dht: moduleHelp('dht'),
   pir: moduleHelp('pir'), gas: moduleHelp('gas'), soil: moduleHelp('soil'),
+  lm35: moduleHelp('lm35'), dht22: moduleHelp('dht22'), ir: moduleHelp('ir'), flame: moduleHelp('flame'), sound: moduleHelp('sound'),
+  water: moduleHelp('water'), magnet: moduleHelp('magnet'),
   rgb: moduleHelp('rgb'), switch: moduleHelp('switch'), relay: moduleHelp('relay'), transistor: moduleHelp('transistor'),
   capacitor: ['Klik lubang untuk kaki (+).', 'Klik lubang untuk kaki (−).'],
   diode: ['Klik lubang untuk anoda (+).', 'Klik lubang untuk katoda (−, sisi bergaris).'],
@@ -136,6 +149,12 @@ function Inspector({ part }: { part: Part }) {
       ))}
       {part.type === 'pir' && (
         <label className="check"><input type="checkbox" checked={!!part.props.motion} onChange={(e) => patchPart(part.id, { motion: e.target.checked })} /> Ada gerakan di depan sensor</label>
+      )}
+      {DETECT[part.type] && (
+        <>
+          <label className="check"><input type="checkbox" checked={!!part.props.detected} onChange={(e) => patchPart(part.id, { detected: e.target.checked })} /> {DETECT[part.type]}</label>
+          <p className="muted">Keluarannya terbalik: LOW saat mendeteksi, HIGH saat tidak.</p>
+        </>
       )}
       {meter && (
         <div className="meter" aria-live="off">

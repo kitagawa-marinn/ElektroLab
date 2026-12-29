@@ -21,6 +21,10 @@ const SHELVES: { title: string; items: Item[] }[] = [
   { title: 'Sensor', items: [
     ['ldr', 'LDR', 'cahaya gelap terang'], ['ultrasonic', 'Ultrasonik', 'jarak hc-sr04 parkir'], ['dht', 'Suhu', 'dht11 temperatur kelembapan udara'],
     ['pir', 'Gerak', 'pir orang maling'], ['gas', 'Gas', 'asap mq-2 kebocoran'], ['soil', 'Tanah', 'kelembapan siram tanaman air'],
+    ['lm35', 'LM35', 'suhu temperatur panas analog'], ['dht22', 'DHT22', 'suhu temperatur kelembapan udara am2302'],
+    ['ir', 'Halangan', 'inframerah infrared obstacle robot benda'], ['flame', 'Api', 'flame kebakaran'],
+    ['sound', 'Suara', 'mikrofon tepuk bunyi ky-038'], ['water', 'Level air', 'hujan banjir tandon ketinggian'],
+    ['magnet', 'Magnet', 'hall reed pintu jendela'],
   ] },
   { title: 'Keluaran', items: [
     ['buzzer', 'Buzzer', 'bunyi suara alarm'], ['motor', 'Motor DC', 'kipas dinamo putar roda'], ['servo', 'Servo', 'palang sudut motor'],

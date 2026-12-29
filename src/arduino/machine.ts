@@ -216,7 +216,8 @@ export class Machine {
     // di Arduino analogRead(0) sama dengan analogRead(A0)
     const analogPin = (p: number) => {
       const [a0, channels] = board.analogAlias ?? [0, 0];
-      const pin = valid(p < channels ? p + a0 : p);
+      // ATtiny85 memakai nomor kanal ADC yang tidak berurutan dengan nomor pinnya
+      const pin = valid(board.analogChannels?.[p] ?? (p < channels ? p + a0 : p));
       if (!board.analog.includes(pin)) throw new SketchError(`${label(pin)} tidak bisa dipakai untuk analogRead`, 0);
       return pin;
     };
@@ -256,7 +257,10 @@ export class Machine {
       },
       noTone: (p) => this.stopTone(valid(p)),
       micros: () => this.time,
-      print: (text) => { this.serial = (this.serial + text).slice(-4000); },
+      print: (text) => {
+        if (board.noSerial) throw new SketchError(`${board.name} tidak punya Serial Monitor. Pakai LED atau layar untuk melihat hasil.`, 0);
+        this.serial = (this.serial + text).slice(-4000);
+      },
       pulseIn: (p) => {
         const sol = this.solution();
         const echo = net(sol, valid(p));
@@ -274,7 +278,7 @@ export class Machine {
       dht: (p) => {
         const sol = this.solution();
         const data = net(sol, valid(p));
-        const part = this.parts.find((q) => q.type === 'dht' && sol.powered.has(q.id) && sol.net(q.pins[1]) === data);
+        const part = this.parts.find((q) => (q.type === 'dht' || q.type === 'dht22') && sol.powered.has(q.id) && sol.net(q.pins[1]) === data);
         return part ? { temperature: part.props.temperature ?? 28, humidity: part.props.humidity ?? 60 } : null;
       },
       servoCreate: () => {

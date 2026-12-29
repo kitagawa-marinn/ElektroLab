@@ -28,9 +28,10 @@ describe.each(BOARD_IDS)('papan %s', (id) => {
     });
   });
 
-  it('punya kaki 5V, 3V3, GND, SDA, dan SCL untuk disambung', () => {
+  it('punya kaki daya, GND, SDA, dan SCL untuk disambung', () => {
     const names = boardPins(id);
-    for (const q of ['5V', '3V3', board.sda, board.scl]) expect(names).toContain(`ard:${q}`);
+    const power = id === 'attiny85' ? ['5V'] : ['5V', '3V3']; // Digispark tidak punya kaki 3V3
+    for (const q of [...power, board.sda, board.scl]) expect(names).toContain(`ard:${q}`);
     expect(names.some((q) => q.startsWith('ard:GND'))).toBe(true);
   });
 
@@ -43,9 +44,10 @@ describe.each(BOARD_IDS)('papan %s', (id) => {
 
   it('LED_BUILTIN ada di papan ini, dan kaki yang tidak tersambung tetap terbaca benar', () => {
     const free = board.io.find((n) => n !== board.ledBuiltin && !board.inputOnly.includes(n) && !board.noPullup?.includes(n))!;
-    const m = run(id, [], sketch(`pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, HIGH); pinMode(${free}, INPUT_PULLUP); Serial.println(digitalRead(${free}));`));
+    const out = board.io.find((n) => n !== free && n !== board.ledBuiltin && !board.inputOnly.includes(n))!;
+    const m = run(id, [], `void setup(){ pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, HIGH); pinMode(${free}, INPUT_PULLUP); pinMode(${out}, OUTPUT); digitalWrite(${out}, digitalRead(${free})); } void loop(){ delay(1000); }`);
     expect(m.pins[board.ledBuiltin].value).toBe(1);
-    expect(m.serial).toBe('1\n');
+    expect(m.pins[out].value).toBe(1);
   });
 
   it('rangkaian tersimpan dan terbaca lagi', () => {
@@ -80,6 +82,27 @@ describe('ciri tiap papan baru', () => {
   it('ESP32-C3: ADC 12 bit di GPIO0, GPIO8 untuk LED', () => {
     expect(run('esp32c3', pot('D0', '3V3'), sketch('Serial.println(analogRead(A0)); Serial.println(LED_BUILTIN);')).serial).toBe('4094\n8\n');
     expect(() => run('esp32c3', [], sketch('pinMode(11, OUTPUT);'))).toThrow(/tidak ada/);
+  });
+  it('Leonardo: I2C di pin 2 dan 3, A0 bernomor 18', () => {
+    expect(run('leonardo', pot('A0', '5V'), sketch('Serial.println(analogRead(A0)); Serial.println(analogRead(0)); Serial.println(A0);')).serial).toBe('1023\n1023\n18\n');
+    expect([BOARDS.leonardo.sda, BOARDS.leonardo.scl]).toEqual(['D2', 'D3']);
+  });
+  it('ATtiny85: analogRead(1) membaca P2, dan tidak punya Serial', () => {
+    const toLed = (channel: number) => `void setup(){ pinMode(0, OUTPUT); digitalWrite(0, analogRead(${channel}) > 1000); } void loop(){ delay(100); }`;
+    expect(run('attiny85', pot('D2', '5V'), toLed(1)).pins[0].value).toBe(1);
+    expect(run('attiny85', pot('D2', '5V'), toLed(3)).pins[0].value).toBe(0);
+    expect(describePin('ard:D2', 'attiny85')).toBe('Digispark P2');
+    expect(() => run('attiny85', [], sketch('Serial.println(1);'))).toThrow(/Serial Monitor/);
+  });
+  it('D1 Mini: nama D1 sama seperti NodeMCU', () => {
+    expect(run('d1mini', [], sketch('pinMode(D1, OUTPUT); digitalWrite(D1, HIGH);')).pins[5].value).toBe(1);
+  });
+  it('Blue Pill: nama PA0 dan PC13, I2C di PB7 dan PB6', () => {
+    const m = run('bluepill', pot('PA0', '3V3'), sketch('pinMode(PC13, OUTPUT); digitalWrite(PC13, LOW); Serial.println(analogRead(PA0)); Serial.println(analogRead(A0)); Serial.println(LED_BUILTIN);'));
+    expect(m.serial).toBe('1023\n1023\n45\n');
+    expect(m.pins[45].mode).toBe('OUTPUT');
+    expect(describePin('ard:PB7', 'bluepill')).toBe('STM32 PB7');
+    expect(() => run('bluepill', [], sketch('pinMode(PA13, OUTPUT);'))).toThrow(/tidak ada/);
   });
   it('WiFi ESP8266 ditolak dengan jelas', () => {
     expect(() => run('nodemcu', [], `#include <ESP8266WiFi.h>\n${sketch('')}`)).toThrow(/WiFi/);

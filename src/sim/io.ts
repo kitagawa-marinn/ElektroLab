@@ -7,8 +7,8 @@ export const MAX_PARTS = 150;
 export const MAX_CODE = 20_000;
 const VALID = Object.fromEntries(BOARD_IDS.map((b) => [b, new Set([...allHoles(), ...boardPins(b)])])) as Record<BoardId, Set<string>>;
 const RANGES: [keyof PartProps, number, number][] = [
-  ['ohms', 1, 10_000_000], ['pos', 0, 1], ['light', 0, 1], ['distance', 2, 500], ['temperature', -10, 60],
-  ['humidity', 0, 100], ['gas', 0, 1], ['moisture', 0, 1], ['capacitance', 1, 10_000],
+  ['ohms', 1, 10_000_000], ['pos', 0, 1], ['light', 0, 1], ['distance', 2, 500], ['temperature', -10, 100],
+  ['humidity', 0, 100], ['gas', 0, 1], ['moisture', 0, 1], ['capacitance', 1, 10_000], ['sound', 0, 1], ['level', 0, 1],
 ];
 const LED_COLORS: LedColor[] = ['merah', 'kuning', 'hijau', 'biru'];
 
@@ -22,6 +22,7 @@ function cleanProps(raw: unknown): PartProps {
   if (typeof src.color === 'string' && /^#[0-9a-f]{6}$/i.test(src.color)) out.color = src.color;
   if (LED_COLORS.includes(src.ledColor as LedColor)) out.ledColor = src.ledColor;
   if (typeof src.motion === 'boolean') out.motion = src.motion;
+  if (typeof src.detected === 'boolean') out.detected = src.detected;
   if (typeof src.on === 'boolean') out.on = src.on;
   return out as PartProps; // "pressed" sengaja dibuang
 }

@@ -12,7 +12,7 @@ import { legs, Tube } from './Parts';
 
 type V3 = [number, number, number];
 export const moduleTop = (type: PartType) =>
-  ({ lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6 } as Partial<Record<PartType, number>>)[type] ?? 4;
+  ({ lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6, lm35: 4.6, dht22: 7, ir: 5.5, flame: 6.5, sound: 5.5, water: 10, magnet: 5 } as Partial<Record<PartType, number>>)[type] ?? 4;
 
 function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
   return <Blk at={at} size={size} color={color} metal={metal} rough={metal ? 0.3 : 0.45} />;
@@ -130,6 +130,19 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
       </>
     );
   }
+  if (part.type === 'lm35') {
+    return (
+      <>
+        {pins}
+        <mesh position={[x, 2.4, z]} castShadow>
+          <cylinderGeometry args={[1.25, 1.25, 2, 24, 1, false, -Math.PI / 2, Math.PI]} />
+          <meshPhysicalMaterial color="#1e2226" roughness={0.45} clearcoat={0.3} side={DoubleSide} />
+        </mesh>
+        <Box at={[x, 2.4, z]} size={[2.5, 2, 0.1]} color="#2c3136" />
+        <Label text="LM35" position={[x, 3.42, z + 0.5]} size={0.65} color="#ffffff" />
+      </>
+    );
+  }
   if (part.type === 'switch') {
     const on = !!part.props.on;
     return (
@@ -229,6 +242,8 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
   const boards: Partial<Record<PartType, { color: string; w: number; h: number }>> = {
     ultrasonic: { color: '#1f5fae', w: 8, h: 3.6 }, dht: { color: '#2b86c5', w: 3.2, h: 3.8 }, pir: { color: '#1d6b3c', w: 5, h: 3.6 },
     gas: { color: '#2463c9', w: 4.4, h: 3.6 }, soil: { color: '#1f2a44', w: 3.2, h: 2 },
+    dht22: { color: '#1f5fae', w: 3.8, h: 1.2 }, ir: { color: '#1f5fae', w: 3.6, h: 2.6 }, flame: { color: '#b3231d', w: 3.4, h: 2.8 },
+    sound: { color: '#b3231d', w: 3.6, h: 3.2 }, water: { color: '#b3231d', w: 3.2, h: 2 }, magnet: { color: '#1f2a44', w: 3.2, h: 2.6 },
   };
   const board = boards[part.type]!;
   const cy = 1.6 + board.h / 2;
@@ -257,6 +272,59 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
         </>
       )}
       {part.type === 'soil' && [-0.8, 0.8].map((dx) => <Box key={dx} at={[x + dx, cy + 2.8, back]} size={[0.7, 4, 0.2]} color="#d8b45a" metal={0.5} />)}
+      {part.type === 'dht22' && (
+        <>
+          <Box at={[x, cy + 3, back + 0.1]} size={[3.6, 4.8, 1.3]} color="#eef0ea" />
+          {[-1.5, -0.8, -0.1, 0.6, 1.3].map((dy) => <Box key={dy} at={[x, cy + 2.7 + dy, back + 0.8]} size={[2.8, 0.25, 0.15]} color="#9aa29c" />)}
+          <Label text="DHT22" position={[x, cy + 5.42, back + 0.1]} size={0.7} color="#14222e" />
+        </>
+      )}
+      {part.type === 'ir' && (
+        <>
+          {[[-1, '#dfe8ef'], [1, '#14161a']].map(([side, color]) => (
+            <Cylinder key={side} at={[x + Number(side) * 0.9, cy + 1.9, back + 0.4]} r={0.55} h={1.6} color={String(color)} front />
+          ))}
+          {[-0.9, 0.9].map((dx) => <Box key={dx} at={[x + dx, cy + 1.4, back]} size={[0.3, 0.6, 0.3]} color="#cfd3d6" metal={0.9} />)}
+          <Box at={[x, cy - 0.3, back + 0.5]} size={[1.1, 1.1, 0.6]} color="#2f7fd0" />
+          <Cylinder at={[x, cy - 0.3, back + 0.85]} r={0.3} h={0.1} color="#e8ebee" front />
+        </>
+      )}
+      {part.type === 'flame' && (
+        <>
+          <Cylinder at={[x, cy + 2.2, back]} r={0.6} h={1.6} color="#101215" />
+          <mesh position={[x, cy + 3, back]} castShadow>
+            <sphereGeometry args={[0.6, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color="#101215" roughness={0.15} />
+          </mesh>
+          <Box at={[x, cy - 0.3, back + 0.5]} size={[1.1, 1.1, 0.6]} color="#2f7fd0" />
+          {part.props.detected && powered && <Box at={[x - 1.2, cy + 0.9, back + 0.3]} size={[0.35, 0.35, 0.2]} color="#38e06a" />}
+        </>
+      )}
+      {part.type === 'sound' && (
+        <>
+          <Cylinder at={[x, cy + 0.3, back + 0.7]} r={1.2} h={1} color="#c3c8cc" metal={0.7} front />
+          <Cylinder at={[x, cy + 0.3, back + 1.25]} r={0.85} h={0.1} color="#14161a" front />
+        </>
+      )}
+      {part.type === 'water' && (
+        <>
+          <PcbBlk at={[x, cy + 4.6, back]} size={[3.2, 7.2, 0.3]} color="#b3231d" />
+          {[-1.1, -0.65, -0.2, 0.25, 0.7, 1.15].map((dx) => <Box key={dx} at={[x + dx, cy + 4.6, back + 0.18]} size={[0.22, 6.4, 0.06]} color="#d8dde2" metal={0.8} />)}
+          {(part.props.level ?? 0) > 0 && (
+            <mesh position={[x, cy + 1 + (part.props.level ?? 0) * 3.6, back]} raycast={() => null}>
+              <boxGeometry args={[4, (part.props.level ?? 0) * 7.2, 1.4]} />
+              <meshStandardMaterial color="#3aa7e8" transparent opacity={0.35} depthWrite={false} />
+            </mesh>
+          )}
+        </>
+      )}
+      {part.type === 'magnet' && (
+        <>
+          <Box at={[x, cy + 2.1, back]} size={[1.2, 1.3, 0.6]} color="#16181b" />
+          {[-0.35, 0, 0.35].map((dx) => <Box key={dx} at={[x + dx, cy + 1.4, back]} size={[0.14, 0.4, 0.14]} color="#cfd3d6" metal={0.9} />)}
+          {part.props.detected && <Box at={[x, cy + 2.1, back + 1.2]} size={[1.8, 0.9, 0.9]} color="#c3c8cc" metal={0.8} />}
+        </>
+      )}
       {powered && <Box at={[x + board.w / 2 - 0.4, cy + board.h / 2 - 0.4, back + 0.3]} size={[0.35, 0.35, 0.2]} color="#38e06a" />}
     </>
   );

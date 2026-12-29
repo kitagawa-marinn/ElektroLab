@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useBoard, useCode, useStore } from '../store';
 import { ScreenView } from './ScreenView';
 
-const TOKEN = /(#[^\n]*|\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|Servo|LiquidCrystal_I2C|DHT|Adafruit_SSD1306|PROGMEM|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|pulseIn|isnan|DHT11|DHT22|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A1[0-5]|A[0-9]|D[0-8]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
+const TOKEN = /(#[^\n]*|\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(void|int|long|float|double|bool|boolean|byte|char|String|unsigned|const|static|Servo|LiquidCrystal_I2C|DHT|Adafruit_SSD1306|PROGMEM|if|else|for|while|do|switch|case|default|break|continue|return)\b|\b(pinMode|digitalWrite|digitalRead|analogRead|analogWrite|delay|delayMicroseconds|millis|micros|tone|noTone|pulseIn|isnan|DHT11|DHT22|map|constrain|random|Serial|HIGH|LOW|INPUT|OUTPUT|INPUT_PULLUP|A1[0-5]|A[0-9]|D[0-8]|P[ABC]1[0-5]|P[ABC][0-9]|LED_BUILTIN|setup|loop)\b|\b(\d+(?:\.\d+)?)\b/g;
 const KINDS = ['c', 's', 'k', 'f', 'n'];
 
 function highlight(code: string) {

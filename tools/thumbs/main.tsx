@@ -33,6 +33,13 @@ const PARTS: Partial<Record<PartType, { pins: number[]; props?: Part['props']; v
   pir: { pins: [-1, 0, 1] },
   gas: { pins: [-1, 0, 1] },
   soil: { pins: [-1, 0, 1], view: [0.35, 0.55, 1] },
+  lm35: { pins: [-1, 0, 1], view: [0.25, 0.6, 1] },
+  dht22: { pins: [-1, 0, 1], view: [0.3, 0.6, 1] },
+  ir: { pins: [-1, 0, 1] },
+  flame: { pins: [-1, 0, 1] },
+  sound: { pins: [-1, 0, 1] },
+  water: { pins: [-1, 0, 1], view: [0.35, 0.55, 1] },
+  magnet: { pins: [-1, 0, 1] },
 };
 
 /** buang tepi kosong supaya tiap komponen mengisi bingkainya sama besar */

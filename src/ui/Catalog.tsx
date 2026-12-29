@@ -39,6 +39,18 @@ const ITEMS: Item[] = [
   { id: 'pico', name: 'Raspberry Pi Pico', use: 'Mikrokontroler RP2040 yang bisa diprogram dengan Arduino IDE.',
     facts: [['Tegangan pin', '3,3 V, tidak tahan 5 V'], ['Pin digital', 'GP0–GP22 dan GP26–GP28'], ['Pin analog', 'A0–A2 (GP26–GP28)'], ['I2C', 'SDA di GP4, SCL di GP5'], ['LED di papan', 'GP25']],
     tip: 'Di simulator, Pico diprogram dengan sketch Arduino (bukan MicroPython).' },
+  { id: 'leonardo', name: 'Arduino Leonardo', use: 'Seukuran Uno, tetapi chipnya punya USB sendiri.',
+    facts: [['Chip', 'ATmega32U4, 16 MHz'], ['Tegangan pin', '5 V'], ['Pin digital', '0–13 dan A0–A5'], ['I2C', 'SDA di 2, SCL di 3'], ['PWM', '3, 5, 6, 9, 10, 11, 13']],
+    tip: 'Papan asli bisa menjadi keyboard atau mouse USB. Fitur itu belum disimulasikan.' },
+  { id: 'attiny85', name: 'ATtiny85 Digispark', use: 'Papan mungil untuk projek sederhana yang hemat tempat.',
+    facts: [['Tegangan pin', '5 V'], ['Pin', 'P0–P5'], ['I2C', 'SDA di P0, SCL di P2'], ['analogRead', '0 = P5, 1 = P2, 2 = P4, 3 = P3'], ['PWM', 'P0, P1, P4'], ['LED di papan', 'P1']],
+    tip: 'Tidak punya Serial Monitor. Perhatikan nomor analogRead: angkanya bukan nomor pin.' },
+  { id: 'd1mini', name: 'Wemos D1 Mini', use: 'ESP8266 versi kecil dari NodeMCU.',
+    facts: [['Tegangan pin', '3,3 V'], ['Pin digital', 'D0–D8'], ['Pin analog', 'A0'], ['I2C', 'SDA di D2, SCL di D1'], ['LED di papan', 'D4, menyala saat LOW']],
+    tip: 'Kode untuk NodeMCU berjalan tanpa diubah. WiFi belum disimulasikan.' },
+  { id: 'bluepill', name: 'STM32 Blue Pill', use: 'Papan ARM 32 bit yang murah dengan banyak pin.',
+    facts: [['Chip', 'STM32F103C8, 72 MHz'], ['Tegangan pin', '3,3 V'], ['Nama pin', 'PA0, PB12, PC13, dan seterusnya'], ['Pin analog', 'PA0–PA7, PB0, PB1'], ['I2C', 'SDA di PB7, SCL di PB6'], ['LED di papan', 'PC13, menyala saat LOW']],
+    tip: 'Sebagian pin asli tahan 5 V, tetapi simulator menganggap semuanya 3,3 V.' },
   { id: 'breadboard', name: 'Breadboard', use: 'Papan untuk merangkai tanpa solder.',
     facts: [['Kolom a–e', 'lima lubang tersambung'], ['Kolom f–j', 'lima lubang tersambung, terpisah dari a–e'], ['Jalur + dan −', 'tersambung mendatar']],
     tip: 'Dua kaki komponen di kolom yang sama berarti korslet, arus tidak melewati komponen itu.' },
@@ -108,6 +120,27 @@ const ITEMS: Item[] = [
   { id: 'soil', name: 'Kelembapan tanah', use: 'Mengukur seberapa basah tanah.',
     facts: [['Kaki', 'VCC, GND, AO'], ['Tanah kering', 'nilai analog tinggi'], ['Tanah basah', 'nilai analog rendah']],
     tip: 'Elektrodanya cepat berkarat bila terus diberi daya. Nyalakan hanya saat membaca.', part: { type: 'soil', pins: [-1, 0, 1] } },
+  { id: 'lm35', name: 'Suhu LM35', use: 'Mengukur suhu dengan keluaran tegangan.',
+    facts: [['Kaki', 'VCC, OUT, GND'], ['Keluaran', '10 mV per 1 °C'], ['Daya', '4–30 V, pakai pin 5V'], ['Rumus (Uno)', 'suhu = analogRead × 500 / 1023']],
+    tip: 'Di board 3,3 V rumusnya berbeda: ganti 500 menjadi 330, dan angka 1023 menjadi nilai ADC tertinggi board itu.', part: { type: 'lm35', pins: [-1, 0, 1] } },
+  { id: 'dht22', name: 'Suhu DHT22', use: 'Seperti DHT11, tetapi lebih teliti dan jangkauannya lebih lebar.',
+    facts: [['Suhu', '−40 sampai 80 °C, ±0,5 °C'], ['Kelembapan', '0–100%'], ['Kode', 'DHT dht(2, DHT22)']],
+    tip: 'Baca paling cepat tiap 2 detik. Di simulator suhunya bisa diatur −10 sampai 60 °C.', part: { type: 'dht22', pins: [-1, 0, 1] } },
+  { id: 'ir', name: 'Halangan inframerah', use: 'Mendeteksi benda dekat dengan pantulan cahaya inframerah.',
+    facts: [['Kaki', 'VCC, GND, OUT'], ['Keluaran', 'LOW saat ada benda'], ['Jarak', '±2–30 cm, diatur lewat trimpot']],
+    tip: 'Sering dipakai robot penghindar halangan. Benda hitam memantulkan sedikit cahaya sehingga sulit terdeteksi.', part: { type: 'ir', pins: [-1, 0, 1] } },
+  { id: 'flame', name: 'Sensor api', use: 'Mendeteksi cahaya inframerah dari nyala api.',
+    facts: [['Kaki', 'VCC, GND, DO'], ['Keluaran', 'LOW saat ada api'], ['Kode', 'digitalRead()']],
+    tip: 'Ini alat belajar, bukan alarm kebakaran bersertifikat. Sinar matahari bisa membuatnya salah baca.', part: { type: 'flame', pins: [-1, 0, 1] } },
+  { id: 'sound', name: 'Sensor suara', use: 'Mendeteksi kerasnya suara, misalnya tepukan.',
+    facts: [['Kaki', 'VCC, GND, AO'], ['Keluaran', 'analog, naik saat suara keras'], ['Kode', 'analogRead()']],
+    tip: 'Disederhanakan: sensor asli bergetar naik turun, jadi ambil nilai tertinggi dari beberapa pembacaan.', part: { type: 'sound', pins: [-1, 0, 1] } },
+  { id: 'water', name: 'Level air', use: 'Mengukur seberapa jauh papan sensor terendam air.',
+    facts: [['Kaki', 'S, VCC, GND'], ['Keluaran', 'analog, naik saat air naik'], ['Kering', 'mendekati 0']],
+    tip: 'Jalur tembaganya mudah berkarat. Di alat asli, beri daya hanya saat membaca dan jangan rendam bagian komponennya.', part: { type: 'water', pins: [-1, 0, 1] } },
+  { id: 'magnet', name: 'Magnet Hall', use: 'Mendeteksi magnet, misalnya untuk alarm pintu.',
+    facts: [['Kaki', 'VCC, GND, DO'], ['Keluaran', 'LOW saat magnet dekat'], ['Kode', 'digitalRead()']],
+    tip: 'Tempel magnet di daun pintu dan sensor di kusennya.', part: { type: 'magnet', pins: [-1, 0, 1] } },
 ];
 
 const OLED_DEMO = (() => {
@@ -160,7 +193,7 @@ export function Catalog() {
   const view = boardId ? { pos: [0, 30, 26], min: 10, y: 0, far: wide > 30 ? 1.3 : wide < 18 ? 0.75 : 1 }
     : id === 'battery' ? { pos: [10, 13, 20], min: 10, y: 3 } : id === 'relay' || id === 'motor' || id === 'capacitor' || id === 'rgb' ? { pos: [7, 9, 13], min: 6, y: 1.8 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
     : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'oled' ? { pos: [6, 11, 21], min: 8, y: 3.5 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
-    : ['dht', 'pir', 'gas', 'soil'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
+    : ['dht', 'pir', 'gas', 'soil', 'dht22', 'ir', 'flame', 'sound', 'water', 'magnet'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
     <main className="catalog">

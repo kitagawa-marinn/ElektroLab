@@ -42,6 +42,13 @@ const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number
   pir: { vcc: 0, gnd: 2, load: 5000, min: 4.4, out: 1 },
   gas: { vcc: 0, gnd: 1, load: 100, min: 4.4, out: 2 },
   soil: { vcc: 0, gnd: 1, load: 1000, min: 3, out: 2 },
+  lm35: { vcc: 0, gnd: 2, load: 50_000, min: 4, out: 1 },
+  dht22: { vcc: 0, gnd: 2, load: 5000, min: 3 },
+  ir: { vcc: 0, gnd: 1, load: 250, min: 3, out: 2 },
+  flame: { vcc: 0, gnd: 1, load: 330, min: 3, out: 2 },
+  sound: { vcc: 0, gnd: 1, load: 1000, min: 3, out: 2 },
+  water: { vcc: 1, gnd: 2, load: 1000, min: 3, out: 0 },
+  magnet: { vcc: 0, gnd: 1, load: 500, min: 3, out: 2 },
   relay: { vcc: 0, gnd: 1, load: R_RELAY_IDLE, min: 4.4 },
 };
 const R_OUT = 200;
@@ -52,6 +59,11 @@ function outputVolts(part: Part, supply: number): number {
     case 'pir': return part.props.motion ? Math.min(supply, 3.3) : 0; // keluaran PIR asli 3,3 V
     case 'gas': return (0.05 + (part.props.gas ?? 0.2) * 0.9) * supply;
     case 'soil': return (1 - (part.props.moisture ?? 0.5) * 0.8) * supply;
+    case 'lm35': return Math.max(0, Math.min(supply, (part.props.temperature ?? 28) * 0.01)); // 10 mV per derajat
+    case 'sound': return (0.05 + (part.props.sound ?? 0.1) * 0.9) * supply;
+    case 'water': return (part.props.level ?? 0) * 0.7 * supply;
+    // keluaran modul ini aktif LOW: 0 V saat mendeteksi sesuatu
+    case 'ir': case 'flame': case 'magnet': return part.props.detected ? 0 : supply;
     default: return 0; // ECHO ultrasonik dibaca lewat pulseIn()
   }
 }

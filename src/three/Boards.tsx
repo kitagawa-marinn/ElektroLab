@@ -443,6 +443,90 @@ function PicoParts({ x }: { x: number }) {
   );
 }
 
+function LeonardoParts({ x }: { x: number }) {
+  return (
+    <>
+      <group position={[x - 12.2, 0, -4.8]}><MicroUsb x={0} h={1.2} /></group>
+      <group position={[x - 11.9, 0, 5.8]}>
+        <Blk at={[0, 1.1, 0]} size={[5.2, 2.2, 3.6]} r={0.12} color="#16181b" rough={0.5} />
+        <Cy at={[-2.62, 1.2, 0]} r={0.9} h={0.12} axis="x" color="#050607" />
+      </group>
+      {[x - 8.2, x - 6.2].map((cx) => (
+        <group key={cx} position={[cx, 0, 2.2]}>
+          <Cy at={[0, 0.8, 0]} r={0.95} h={1.6} color="#b9bec3" metal={0.85} rough={0.35} />
+          <Cy at={[0.3, 0.8, 0]} r={0.97} h={1.62} seg={12} color="#101215" shadow={false} />
+        </group>
+      ))}
+      {/* ATmega32U4 (QFP) dan kristal */}
+      <group position={[x + 2.6, 0, 1.6]} rotation={[0, Math.PI / 4, 0]}>
+        <Blk at={[0, 0.35, 0]} size={[3.6, 0.7, 3.6]} r={0.05} color="#16181b" />
+        {Array.from({ length: 11 }, (_, i) => [0, 1, 2, 3].map((side) => (
+          <group key={`${i}${side}`} rotation={[0, (side * Math.PI) / 2, 0]}>
+            <Blk at={[-1.5 + i * 0.3, 0.12, 1.92]} size={[0.14, 0.1, 0.42]} r={0.01} color="#cfd3d6" metal={0.9} shadow={false} />
+          </group>
+        )))}
+      </group>
+      <Blk at={[x - 3.4, 0.45, 2.4]} size={[3.2, 0.9, 1.4]} r={0.4} color="#c7ccd1" metal={0.9} rough={0.25} />
+      <PushButton at={[x - 7.6, 0, -4.8]} cap="#c22a22" />
+      <PinHeader at={[x + 9.4, 0, 1.4]} cols={3} />
+      {[[-4, -5.4], [-3, 5.4], [6.8, 4.6], [8, -4.6], [-1.4, -5]].map(([dx, dz], i) => <Smd key={i} at={[x + dx, 0, dz]} tan={i % 2 === 0} />)}
+      {[[-12, -9], [-10.5, 7.5], [8.5, -7.2], [11.8, 7.3]].map(([dx, dz]) => <MountHole key={`${dx}${dz}`} at={[x + dx, 0.03, dz]} />)}
+      <Label text="ARDUINO LEONARDO" position={[x + 2.4, 0.03, -2.8]} size={1.5} color="#ffffff" />
+      <Label text="SDA 2  SCL 3" position={[x + 3.6, 0.03, -6.5]} size={0.8} color="#cdeff0" />
+      <Label text="POWER" position={[x, 0.03, 6.6]} size={0.8} color="#cdeff0" />
+      <Label text="ANALOG IN" position={[x + 8.3, 0.03, 6.6]} size={0.8} color="#cdeff0" />
+    </>
+  );
+}
+
+function TinyParts({ x }: { x: number }) {
+  return (
+    <>
+      <MicroUsb x={x - 4.4} h={1} />
+      {/* ATtiny85 SOIC 8 kaki */}
+      <Dip at={[x + 3.1, 0, 0]} pins={4} len={2.8} label="T85" />
+      <Label text="Digispark" position={[x - 0.2, 0.03, -1.8]} size={0.75} color="#ffffff" />
+    </>
+  );
+}
+
+function D1MiniParts({ x }: { x: number }) {
+  return (
+    <>
+      <MicroUsb x={x - 6.4} h={1} />
+      <PushButton at={[x - 4, 0, 1.2]} />
+      <Blk at={[x + 3.9, 0.2, 0]} size={[6.8, 0.3, 3.8]} r={0.05} color="#1d3a6b" rough={0.45} />
+      <Blk at={[x + 3.1, 0.75, 0]} size={[4.6, 0.9, 3.4]} r={0.08} color="#b4bbc1" metal={0.9} rough={0.35} />
+      <Label text="ESP8266" position={[x + 3.1, 1.23, 0]} size={0.95} color="#33383d" />
+      {[0, 1, 2, 3, 4].map((i) => <Blk key={i} at={[x + 6.3 + (i % 2 ? 0.2 : -0.15), 0.4, -1.2 + i * 0.6]} size={[1.2, 0.06, 0.22]} r={0.01} color="#d6b25a" metal={1} rough={0.3} shadow={false} />)}
+      <Label text="D1 mini" position={[x - 3.6, 0.03, -1.4]} size={0.8} color="#ffffff" />
+    </>
+  );
+}
+
+function BluePillParts({ x }: { x: number }) {
+  return (
+    <>
+      <MicroUsb x={x - 12.4} />
+      <PushButton at={[x - 8.6, 0, -1]} cap="#c22a22" />
+      {/* STM32F103 (QFP 48 kaki) */}
+      <group position={[x - 0.6, 0, 0]} rotation={[0, Math.PI / 4, 0]}>
+        <Blk at={[0, 0.3, 0]} size={[2.8, 0.6, 2.8]} r={0.05} color="#16181b" />
+        {Array.from({ length: 8 }, (_, i) => [0, 1, 2, 3].map((side) => (
+          <group key={`${i}${side}`} rotation={[0, (side * Math.PI) / 2, 0]}>
+            <Blk at={[-1.05 + i * 0.3, 0.12, 1.5]} size={[0.14, 0.1, 0.4]} r={0.01} color="#cfd3d6" metal={0.9} shadow={false} />
+          </group>
+        )))}
+      </group>
+      <Blk at={[x + 3.6, 0.4, 0]} size={[2.4, 0.8, 1.2]} r={0.35} color="#c7ccd1" metal={0.9} rough={0.25} />
+      {/* jumper BOOT */}
+      {[-0.9, 0.9].map((dz) => <Blk key={dz} at={[x - 5.6, 0.7, dz]} size={[2, 1.2, 0.9]} r={0.08} color="#e8b512" rough={0.45} />)}
+      <PinHeader at={[x + 11.4, 0, 0]} cols={1} rows={3} />
+      <Label text="STM32F103" position={[x + 7.4, 0.03, 0]} size={0.95} color="#ffffff" />
+    </>
+  );
+}
+
 /** tampilan tiap papan: warna solder mask, isi, dan letak LED (geser x dari tengah, z) */
 const LOOKS: Record<BoardId, { color: string; rough?: number; Parts: (p: { x: number }) => ReactNode; led: [number, number] }> = {
   uno: { color: '#04646e', Parts: UnoParts, led: [-6.2, -5] },
@@ -452,6 +536,10 @@ const LOOKS: Record<BoardId, { color: string; rough?: number; Parts: (p: { x: nu
   esp32c3: { color: '#14161a', rough: 0.4, Parts: C3Parts, led: [2, 1.1] },
   nodemcu: { color: '#17212e', rough: 0.42, Parts: NodeParts, led: [-2.8, 1.2] },
   pico: { color: '#0d6b3d', Parts: PicoParts, led: [-10, 1.4] },
+  leonardo: { color: '#04646e', Parts: LeonardoParts, led: [-6.4, -2.6] },
+  attiny85: { color: '#14161a', rough: 0.4, Parts: TinyParts, led: [-2, 1.5] },
+  d1mini: { color: '#154c9a', Parts: D1MiniParts, led: [-2.6, 1.3] },
+  bluepill: { color: '#154c9a', Parts: BluePillParts, led: [6.4, 1.6] },
 };
 
 export function ArduinoModel({ board = 'uno', led13 = 0, powered = false }: { board?: BoardId; led13?: number; powered?: boolean }) {

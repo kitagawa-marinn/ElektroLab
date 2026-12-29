@@ -3,12 +3,13 @@
 Platform web untuk belajar elektronika dan Arduino (SMP/SMA/SMK): rangkai komponen 3D di breadboard,
 tulis sketch, lalu lihat hasilnya. Simulasi berjalan di browser; akun kelas memakai satu fungsi server.
 
-- Board 5 V: Arduino Uno, Nano, dan Mega 2560.
-- Board 3,3 V (int 32 bit): ESP32 DevKit, ESP32-C3 Super Mini, NodeMCU ESP8266, dan Raspberry Pi Pico
-  (ditulis dengan sketch Arduino, bukan MicroPython).
+- Board 5 V: Arduino Uno, Nano, Mega 2560, Leonardo, dan ATtiny85 Digispark.
+- Board 3,3 V (int 32 bit): ESP32 DevKit, ESP32-C3 Super Mini, NodeMCU ESP8266, Wemos D1 Mini,
+  Raspberry Pi Pico (ditulis dengan sketch Arduino, bukan MicroPython), dan STM32 Blue Pill.
 - Komponen: kabel, resistor, LED, LED RGB, tombol, sakelar geser, potensiometer, buzzer, LDR, kapasitor,
   dioda, transistor NPN, baterai 9V, motor DC, modul relay, servo, LCD 16x2 I2C, ultrasonik HC-SR04,
-  DHT11, PIR, gas MQ-2, dan kelembapan tanah.
+  DHT11, DHT22, LM35, PIR, gas MQ-2, kelembapan tanah, halangan inframerah, api, suara, level air,
+  dan magnet Hall.
 - 16 misi dengan penilaian otomatis dan meja bebas.
 - Ekspor dan impor rangkaian beserta kodenya sebagai file JSON.
 - Akun siswa (kode kelas, nama, PIN) dan rekap nilai untuk guru, bisa diunduh sebagai CSV.
@@ -70,10 +71,13 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 - Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Belum ada induktor, PNP, atau MOSFET.
 - Transistor dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
   sehingga lonjakan tegangan saat dimatikan tidak disimulasikan.
-- ESP32, ESP8266, dan Pico: WiFi, Bluetooth, DAC, sensor sentuh, `ledc`, dan PIO belum didukung.
-- Modul disederhanakan: sensor gas dan tanah hanya keluaran analog, LCD selalu 16x2 di pin I2C
+- ATtiny85 tidak punya Serial Monitor. Leonardo tidak bisa menjadi keyboard atau mouse USB di simulator.
+- ESP32, ESP8266, STM32, dan Pico: WiFi, Bluetooth, DAC, sensor sentuh, `ledc`, dan PIO belum didukung.
+- Modul disederhanakan: sensor gas, tanah, suara, dan level air hanya keluaran analog (suara dianggap
+  tingkat yang tetap, bukan gelombang); sensor halangan, api, dan magnet hanya keluaran digital (LOW saat
+  mendeteksi); LCD selalu 16x2 di pin I2C
   bawaan board (SDA/SCL): Uno dan Nano A4/A5, Mega 20/21, ESP32 GPIO21/22, ESP32-C3 GPIO8/9,
-  NodeMCU D2/D1, Pico GP4/GP5.
+  NodeMCU dan D1 Mini D2/D1, Pico GP4/GP5, Leonardo 2/3, ATtiny85 P0/P2, Blue Pill PB7/PB6.
 - Pin `INPUT` yang tidak tersambung selalu terbaca `LOW` (di papan asli nilainya acak).
 - Tombol disederhanakan menjadi 2 kaki. Timing hanya perkiraan, tidak setara chip asli.
 - Rekap guru menunjukkan rangkaian yang lulus uji, bukan bukti bahwa siswa mengerjakannya sendiri.

@@ -1,6 +1,7 @@
 export type PartType =
   | 'wire' | 'resistor' | 'led' | 'button' | 'pot' | 'buzzer' | 'ldr'
   | 'servo' | 'lcd' | 'oled' | 'ultrasonic' | 'dht' | 'pir' | 'gas' | 'soil'
+  | 'lm35' | 'dht22' | 'ir' | 'flame' | 'sound' | 'water' | 'magnet'
   | 'capacitor' | 'diode' | 'transistor' | 'battery' | 'motor' | 'rgb' | 'switch' | 'relay';
 export type LedColor = 'merah' | 'kuning' | 'hijau' | 'biru';
 
@@ -22,6 +23,12 @@ export interface PartProps {
   gas?: number;
   /** kelembapan tanah 0..1 */
   moisture?: number;
+  /** sensor halangan, api, dan magnet: ada yang terdeteksi */
+  detected?: boolean;
+  /** kerasnya suara 0..1 */
+  sound?: number;
+  /** tinggi air pada sensor 0..1 */
+  level?: number;
   /** kapasitor, dalam mikrofarad */
   capacitance?: number;
   /** posisi sakelar geser: false = COM ke 1, true = COM ke 2 */
@@ -39,12 +46,15 @@ export interface Part {
 export const PIN_COUNT: Record<PartType, number> = {
   wire: 2, resistor: 2, led: 2, button: 2, pot: 3, buzzer: 2, ldr: 2,
   servo: 3, lcd: 4, oled: 4, ultrasonic: 4, dht: 3, pir: 3, gas: 3, soil: 3,
+  lm35: 3, dht22: 3, ir: 3, flame: 3, sound: 3, water: 3, magnet: 3,
   capacitor: 2, diode: 2, transistor: 3, battery: 2, motor: 2, rgb: 4, switch: 3, relay: 6,
 };
 export const PART_NAME: Record<PartType, string> = {
   wire: 'Kabel', resistor: 'Resistor', led: 'LED', button: 'Tombol', pot: 'Potensiometer', buzzer: 'Buzzer', ldr: 'Sensor cahaya',
   servo: 'Motor servo', lcd: 'LCD 16x2 I2C', oled: 'Layar OLED 128x64', ultrasonic: 'Sensor ultrasonik', dht: 'Sensor suhu DHT11', pir: 'Sensor gerak PIR',
   gas: 'Sensor gas MQ-2', soil: 'Sensor kelembapan tanah',
+  lm35: 'Sensor suhu LM35', dht22: 'Sensor suhu DHT22', ir: 'Sensor halangan inframerah', flame: 'Sensor api',
+  sound: 'Sensor suara', water: 'Sensor level air', magnet: 'Sensor magnet Hall',
   capacitor: 'Kapasitor', diode: 'Dioda', transistor: 'Transistor NPN', battery: 'Baterai 9V', motor: 'Motor DC',
   rgb: 'LED RGB', switch: 'Sakelar geser', relay: 'Modul relay',
 };
@@ -59,6 +69,13 @@ export const MODULE_PINS: Partial<Record<PartType, string[]>> = {
   pir: ['VCC', 'OUT', 'GND'],
   gas: ['VCC', 'GND', 'AO'],
   soil: ['VCC', 'GND', 'AO'],
+  lm35: ['VCC', 'OUT', 'GND'],
+  dht22: ['VCC', 'DATA', 'GND'],
+  ir: ['VCC', 'GND', 'OUT'],
+  flame: ['VCC', 'GND', 'DO'],
+  sound: ['VCC', 'GND', 'AO'],
+  water: ['S', 'VCC', 'GND'],
+  magnet: ['VCC', 'GND', 'DO'],
   transistor: ['C', 'B', 'E'],
   rgb: ['R', 'GND', 'G', 'B'],
   switch: ['1', 'COM', '2'],
@@ -68,6 +85,8 @@ export const MODULE_PINS: Partial<Record<PartType, string[]>> = {
 export const DEFAULT_PROPS: Partial<Record<PartType, PartProps>> = {
   pot: { pos: 0.5 }, ldr: { light: 0.7 }, ultrasonic: { distance: 50 }, dht: { temperature: 28, humidity: 60 },
   pir: { motion: false }, gas: { gas: 0.2 }, soil: { moisture: 0.5 },
+  lm35: { temperature: 28 }, dht22: { temperature: 28, humidity: 60 }, ir: { detected: false }, flame: { detected: false },
+  sound: { sound: 0.1 }, water: { level: 0 }, magnet: { detected: false },
   switch: { on: false }, capacitor: { capacitance: 1000 },
 };
 

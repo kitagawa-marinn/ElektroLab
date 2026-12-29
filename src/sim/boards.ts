@@ -1,5 +1,5 @@
 // Spesifikasi papan mikrokontroler: kaki, tegangan logika, dan posisinya di meja 3D.
-export type BoardId = 'uno' | 'nano' | 'mega' | 'esp32' | 'esp32c3' | 'nodemcu' | 'pico';
+export type BoardId = 'uno' | 'nano' | 'mega' | 'leonardo' | 'attiny85' | 'esp32' | 'esp32c3' | 'nodemcu' | 'd1mini' | 'pico' | 'bluepill';
 
 /** `labelSide` dipakai kaki yang berderet tegak; kaki lain ditulis di sisi dalam papan */
 export interface ArdPin { name: string; label: string; x: number; z: number; usable: boolean; labelSide?: 'left' | 'right' }
@@ -24,6 +24,10 @@ export interface BoardSpec {
   noPullup?: number[];
   /** [pin A0, banyak kanal] bila analogRead(0) berarti analogRead(A0) */
   analogAlias?: [number, number];
+  /** kanal analogRead -> nomor pin, bila tidak berurutan (ATtiny85) */
+  analogChannels?: number[];
+  /** tidak punya Serial Monitor */
+  noSerial?: boolean;
   /** nama kaki untuk I2C */
   sda: string;
   scl: string;
@@ -139,6 +143,35 @@ const PICO_PINS = rowPins(
   PICO_BODY, 1.2,
 );
 
+// Wemos D1 Mini: chip sama dengan NodeMCU, papannya lebih kecil
+const D1MINI_PINS = rowPins(
+  ['-D1:TX', '-D3:RX', 'D5:D1', 'D4:D2', 'D0:D3', 'D2:D4', 'GND1:GND', '5V'],
+  ['-RST', 'D17:A0', 'D16:D0', 'D14:D5', 'D12:D6', 'D13:D7', 'D15:D8', '3V3'],
+  C3_BODY,
+);
+
+const TINY_BODY = { x: -2, z: -19, w: 11, d: 11.5 };
+const TINY_PINS = rowPins(
+  ['D0:P0', 'D1:P1', 'D2:P2', 'D3:P3', 'D4:P4', 'D5:P5'],
+  ['-VIN', 'GND1:GND', '5V'],
+  TINY_BODY,
+);
+
+// STM32: nomor 0–15 = PA0–PA15, 16–31 = PB0–PB15, 32–47 = PC0–PC15
+const stmName = (n: number) => `P${'ABC'[n >> 4]}${n % 16}`;
+const stm = (names: string) => names.split(' ').map((q) => `P${q}:${q}`);
+const BLUEPILL_PINS = rowPins(
+  [...stm('B12 B13 B14 B15 A8 A9 A10 A11 A12 A15 B3 B4 B5 B6 B7 B8 B9'), '5V', 'GND1:GND', '3V3'],
+  ['GND2:GND', 'GND3:GND', '3V3_2:3V3', '-RST:R', ...stm('B11 B10 B1 B0 A7 A6 A5 A4 A3 A2 A1 A0 C15 C14 C13'), '-VBAT:VB'],
+  PICO_BODY, 1.2,
+);
+const STM_IO = [...range(0, 12), 15, 16, 17, ...range(19, 31), 45, 46, 47];
+const STM_CONSTANTS = {
+  ...Object.fromEntries(range(0, 47).map((n) => [stmName(n), n])),
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7, 16, 17].map((pin, a) => [`A${a}`, pin])),
+  LED_BUILTIN: 45,
+};
+
 const ESP_IO = [2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39];
 const ESP_INPUT_ONLY = [34, 35, 36, 39];
 const NODE_IO = [0, 2, 4, 5, 12, 13, 14, 15, 16, 17];
@@ -161,6 +194,18 @@ export const BOARDS: Record<BoardId, BoardSpec> = {
     io: range(0, 69), pwm: [...range(2, 13), 44, 45, 46], analog: range(54, 69), inputOnly: [], analogAlias: [54, 16], sda: 'D20', scl: 'D21', ledBuiltin: 13,
     constants: Object.fromEntries(range(0, 15).map((a) => [`A${a}`, 54 + a])), wideInt: false,
     pinName: (n) => (n < 54 ? `D${n}` : `A${n - 54}`), pinLabel: plain, body: MEGA_BODY, pins: megaPins(),
+  },
+  leonardo: {
+    id: 'leonardo', name: 'Arduino Leonardo', short: 'Leonardo', host: 'Arduino', logic: 5, adcMax: 1023, pinCount: 26,
+    io: [...range(0, 13), ...range(18, 23)], pwm: [3, 5, 6, 9, 10, 11, 13], analog: range(18, 23), inputOnly: [], analogAlias: [18, 6], sda: 'D2', scl: 'D3', ledBuiltin: 13,
+    constants: { A0: 18, A1: 19, A2: 20, A3: 21, A4: 22, A5: 23, A6: 24, A7: 25 }, wideInt: false,
+    pinName: (n) => (n < 18 ? `D${n}` : `A${n - 18}`), pinLabel: plain, body: UNO_BODY, pins: unoPins(),
+  },
+  attiny85: {
+    id: 'attiny85', name: 'ATtiny85 Digispark', short: 'ATtiny85', host: 'Digispark', logic: 5, adcMax: 1023, pinCount: 6,
+    io: range(0, 5), pwm: [0, 1, 4], analog: [2, 3, 4, 5], inputOnly: [], analogChannels: [5, 2, 4, 3], sda: 'D0', scl: 'D2', ledBuiltin: 1, noSerial: true,
+    constants: { LED_BUILTIN: 1, A0: 0, A1: 1, A2: 2, A3: 3, ...Object.fromEntries(range(0, 5).map((n) => [`PB${n}`, n])) },
+    wideInt: false, pinName: gpioName, pinLabel: (n) => plain(n).replace(/^D(\d)$/, 'P$1'), body: TINY_BODY, pins: TINY_PINS,
   },
   esp32: {
     id: 'esp32', name: 'ESP32 DevKit', short: 'ESP32', host: 'ESP32', logic: 3.3, adcMax: 4095, pinCount: 40,
@@ -185,11 +230,24 @@ export const BOARDS: Record<BoardId, BoardSpec> = {
     pinLabel: (n) => (n === '5V' ? 'VIN' : plain(n).replace(/^D(\d+)$/, (_, g) => NODE_LABEL[Number(g)] ?? `GPIO${g}`)),
     body: SMALL_BODY, pins: NODE_PINS,
   },
+  d1mini: {
+    id: 'd1mini', name: 'Wemos D1 Mini', short: 'D1 Mini', host: 'D1 Mini', logic: 3.3, adcMax: 1023, pinCount: 18,
+    io: NODE_IO, pwm: [0, 2, 4, 5, 12, 13, 14, 15], analog: [17], inputOnly: [17], noPullup: [16], sda: 'D4', scl: 'D5', ledBuiltin: 2, ledActiveLow: true,
+    constants: { LED_BUILTIN: 2, A0: 17, D0: 16, D1: 5, D2: 4, D3: 0, D4: 2, D5: 14, D6: 12, D7: 13, D8: 15 },
+    wideInt: true, pinName: gpioName,
+    pinLabel: (n) => plain(n).replace(/^D(\d+)$/, (_, g) => NODE_LABEL[Number(g)] ?? `GPIO${g}`),
+    body: C3_BODY, pins: D1MINI_PINS,
+  },
   pico: {
     id: 'pico', name: 'Raspberry Pi Pico', short: 'Pico', host: 'Pico', logic: 3.3, adcMax: 1023, pinCount: 29,
     io: PICO_IO, pwm: PICO_IO, analog: [26, 27, 28], inputOnly: [], sda: 'D4', scl: 'D5', ledBuiltin: 25,
     constants: { LED_BUILTIN: 25, A0: 26, A1: 27, A2: 28 }, wideInt: true, pinName: gpioName,
     pinLabel: (n) => (n === '5V' ? 'VBUS' : plain(n).replace(/^D(\d+)$/, 'GP$1')), body: PICO_BODY, pins: PICO_PINS,
+  },
+  bluepill: {
+    id: 'bluepill', name: 'STM32 Blue Pill', short: 'Blue Pill', host: 'STM32', logic: 3.3, adcMax: 1023, pinCount: 48,
+    io: STM_IO, pwm: [0, 1, 2, 3, 6, 7, 8, 9, 10, 16, 17, 22, 23, 24, 25], analog: [...range(0, 7), 16, 17], inputOnly: [], sda: 'PB7', scl: 'PB6', ledBuiltin: 45, ledActiveLow: true,
+    constants: STM_CONSTANTS, wideInt: true, pinName: stmName, pinLabel: plain, body: PICO_BODY, pins: BLUEPILL_PINS,
   },
 };
 
