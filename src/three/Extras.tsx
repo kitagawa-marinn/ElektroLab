@@ -54,6 +54,30 @@ export function DiodeBody({ a, b, mid }: TwoLegs) {
   );
 }
 
+/** kumparan tembaga pada inti ferit */
+export function InductorBody({ a, b, mid }: TwoLegs) {
+  const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
+  const bl = Math.min(2.6, Math.max(1.6, len * 0.6));
+  const dir = new Vector3(b[0] - a[0], 0, b[2] - a[2]).normalize();
+  const q = new Quaternion().setFromUnitVectors(new Vector3(1, 0, 0), dir);
+  const end = (s: number): V3 => [mid[0] + dir.x * s * bl / 2, 1.3, mid[2] + dir.z * s * bl / 2];
+  return (
+    <>
+      <Tube points={[a, [a[0], 1.3, a[2]], end(-1)]} radius={0.09} color="#c5cbd0" metal />
+      <Tube points={[b, [b[0], 1.3, b[2]], end(1)]} radius={0.09} color="#c5cbd0" metal />
+      <group position={[mid[0], 1.3, mid[2]]} quaternion={q}>
+        <Cy at={[0, 0, 0]} r={0.45} h={bl} axis="x" seg={32} color="#3a3f45" rough={0.8} />
+        {Array.from({ length: 9 }, (_, i) => (
+          <mesh key={i} position={[(i / 8 - 0.5) * bl * 0.78, 0, 0]} rotation={[0, Math.PI / 2, 0]} castShadow>
+            <torusGeometry args={[0.55, 0.11, 10, 28]} />
+            <meshStandardMaterial color="#c4742f" metalness={0.85} roughness={0.3} />
+          </mesh>
+        ))}
+      </group>
+    </>
+  );
+}
+
 export function MotorBody({ a, b, mid, voltage }: TwoLegs & { voltage: number }) {
   const rotor = useRef<Group>(null);
   useFrame((_, dt) => {

@@ -9,7 +9,7 @@ export const MAX_CODE = 50_000;
 const VALID = Object.fromEntries(BOARD_IDS.map((b) => [b, new Set([...allHoles(), ...boardPins(b)])])) as Record<BoardId, Set<string>>;
 const RANGES: [keyof PartProps, number, number][] = [
   ['ohms', 1, 10_000_000], ['pos', 0, 1], ['light', 0, 1], ['distance', 2, 500], ['temperature', -10, 100],
-  ['humidity', 0, 100], ['gas', 0, 1], ['moisture', 0, 1], ['capacitance', 1, 10_000], ['sound', 0, 1], ['level', 0, 1],
+  ['humidity', 0, 100], ['gas', 0, 1], ['moisture', 0, 1], ['capacitance', 1, 10_000], ['inductance', 0.1, 10_000], ['sound', 0, 1], ['level', 0, 1],
   ['angleX', -90, 90], ['angleY', -90, 90], ['angleZ', -180, 180], ['x', 0, 1], ['y', 0, 1], ['rain', 0, 1], ['address', 8, 119],
 ];
 const LED_COLORS: LedColor[] = ['merah', 'kuning', 'hijau', 'biru'];

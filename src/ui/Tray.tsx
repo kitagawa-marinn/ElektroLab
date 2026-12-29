@@ -17,6 +17,7 @@ const SHELVES: { title: string; items: Item[] }[] = [
   ] },
   { title: 'Elektronika', items: [
     ['capacitor', 'Kapasitor', 'kondensator farad'], ['diode', 'Dioda', 'penyearah satu arah'], ['transistor', 'Transistor', 'npn penguat'],
+    ['pnp', 'PNP', 'transistor pnp bc557 high side'], ['mosfet', 'MOSFET', 'mosfet fet irlz44n irf540 daya'], ['inductor', 'Induktor', 'kumparan lilitan coil henry'],
     ['relay', 'Relay', 'relai listrik'], ['l298n', 'Driver L298N', 'motor driver robot h-bridge'], ['battery', 'Baterai 9V', 'sumber daya'],
   ] },
   { title: 'Sensor', items: [

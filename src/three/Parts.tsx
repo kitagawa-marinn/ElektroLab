@@ -5,7 +5,7 @@ import { CatmullRomCurve3, Quaternion, TubeGeometry, Vector2, Vector3 } from 'th
 import { pinPosition } from '../sim/board';
 import type { BoardId } from '../sim/boards';
 import { MODULE_PINS, type LedColor, type Part, type PartProps } from '../sim/types';
-import { BatteryBody, CapacitorBody, DiodeBody, GearMotorBody, MotorBody } from './Extras';
+import { BatteryBody, CapacitorBody, DiodeBody, GearMotorBody, InductorBody, MotorBody } from './Extras';
 import { Fadeable, ModuleBody, moduleTop } from './Modules';
 import { Label } from './labels';
 import { Metal, Plastic } from './materials';
@@ -247,6 +247,8 @@ export function PartView({ part, current = 0, voltage = 0, burned, powered, angl
     body = <Fadeable faded={faded}><CapacitorBody a={a} b={b} mid={mid} plus={!positions} /></Fadeable>;
   } else if (part.type === 'diode') {
     body = <DiodeBody a={a} b={b} mid={mid} />;
+  } else if (part.type === 'inductor') {
+    body = <InductorBody a={a} b={b} mid={mid} />;
   } else if (part.type === 'motor') {
     top = 5.6;
     body = <Fadeable faded={faded}><MotorBody a={a} b={b} mid={mid} voltage={voltage} /></Fadeable>;

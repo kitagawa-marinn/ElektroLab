@@ -28,6 +28,9 @@ const NOTES: Partial<Record<PartType, string>> = {
   irrecv: 'Di kode pakai library IRremote. Tombol remote bisa ditekan saat rangkaian berjalan.',
   irtx: 'Kirim dengan IrSender.sendNEC(). Sinyalnya sampai ke penerima IR yang ada di papan.',
   color: 'S0 dan S1 mengatur skala, S2 dan S3 memilih warna yang dibaca, lalu hasilnya diukur dengan pulseIn(OUT, LOW).',
+  pnp: 'Kebalikan NPN: E ke sisi +, dan menyala saat B lebih rendah dari E (pin LOW). Selalu pakai resistor basis.',
+  mosfet: 'Gerbang (G) diatur tegangan, bukan arus. Beban dipasang antara + dan D, S ke GND. Tambahkan resistor 10 kΩ dari G ke GND.',
+  inductor: 'Menyimpan energi sebagai medan magnet dan menahan perubahan arus. Perubahannya lebih cepat dari yang bisa dilihat mata.',
   mpu6050: 'Di kode pakai library MPU6050_light. SDA dan SCL ke pin I2C board.',
 };
 const SURFACES: [string, string][] = [['#d62828', 'merah'], ['#2b9348', 'hijau'], ['#1d4ed8', 'biru'], ['#f2c200', 'kuning'], ['#f4f4f0', 'putih'], ['#14161a', 'hitam']];
@@ -63,6 +66,7 @@ const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; 
 export const RESISTORS = [100, 220, 330, 1000, 4700, 10000, 100000];
 export const formatOhms = (r: number) => (r >= 1000 ? `${+(r / 1000).toFixed(1)} kΩ` : `${Math.round(r)} Ω`);
 const CAPACITORS = [10, 100, 470, 1000];
+const INDUCTORS: [number, string][] = [[1, '1 mH'], [10, '10 mH'], [100, '100 mH'], [1000, '1 H']];
 
 const HELP: Record<Tool, [string, string?]> = {
   select: ['Klik komponen di papan untuk melihat dan mengaturnya.'],
@@ -79,6 +83,7 @@ const HELP: Record<Tool, [string, string?]> = {
   lm35: moduleHelp('lm35'), dht22: moduleHelp('dht22'), ir: moduleHelp('ir'), flame: moduleHelp('flame'), sound: moduleHelp('sound'),
   water: moduleHelp('water'), magnet: moduleHelp('magnet'),
   rgb: moduleHelp('rgb'), switch: moduleHelp('switch'), relay: moduleHelp('relay'), transistor: moduleHelp('transistor'),
+  pnp: moduleHelp('pnp'), mosfet: moduleHelp('mosfet'), inductor: ['Klik lubang untuk kaki pertama.', 'Klik lubang untuk kaki kedua.'],
   capacitor: ['Klik lubang untuk kaki (+).', 'Klik lubang untuk kaki (−).'],
   diode: ['Klik lubang untuk anoda (+).', 'Klik lubang untuk katoda (−, sisi bergaris).'],
   battery: ['Klik lubang untuk kutub (+) baterai, misalnya jalur +.', 'Klik lubang untuk kutub (−).'],
@@ -133,6 +138,8 @@ const amps = (a: number) => `${(a * 1000).toFixed(1)} mA`;
 function measure(part: Part, r: Reading, volt: (id: string) => number): string[][] {
   if (part.type === 'pot') return [[volts(r.v), ''], [volts(volt(part.pins[1])), 'di tengah']];
   if (part.type === 'transistor') return [[volts(r.v), 'C ke E'], [amps(r.i), 'kolektor'], [amps(r.ib ?? 0), 'basis']];
+  if (part.type === 'pnp') return [[volts(r.v), 'E ke C'], [amps(r.i), 'kolektor'], [amps(r.ib ?? 0), 'basis']];
+  if (part.type === 'mosfet') return [[volts(r.v), 'D ke S'], [amps(r.i), 'drain'], [volts(r.ib ?? 0), 'gerbang']];
   if (part.type === 'rgb') return ['merah', 'hijau', 'biru'].map((name, k) => [amps(r.channels?.[k] ?? 0), name]);
   if (part.type === 'switch') return [];
   // arus baterai keluar dari kutub +, jadi tandanya dibalik
@@ -151,7 +158,7 @@ function Inspector({ part }: { part: Part }) {
   const angle = useStore((s) => s.live.angles.get(part.id));
   const screen = useStore((s) => s.live.screens.get(part.id));
   const names = MODULE_PINS[part.type];
-  const isModule = !!names && !['pot', 'transistor', 'rgb', 'switch', 'relay'].includes(part.type);
+  const isModule = !!names && !['pot', 'transistor', 'pnp', 'mosfet', 'rgb', 'switch', 'relay'].includes(part.type);
   const meter = part.type !== 'wire' && !isModule && part.type !== 'relay' && part.type !== 'switch';
   return (
     <aside className="inspector" aria-label="Komponen terpilih">
@@ -216,6 +223,13 @@ function Inspector({ part }: { part: Part }) {
         </div>
       )}
       {burned && <p className="bad">LED putus karena arus berlebih. Hapus lalu pasang lagi dengan resistor.</p>}
+      {part.type === 'inductor' && (
+        <label>Nilai
+          <select value={part.props.inductance ?? 100} onChange={(e) => patchPart(part.id, { inductance: Number(e.target.value) })}>
+            {INDUCTORS.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+          </select>
+        </label>
+      )}
       {part.type === 'resistor' && (
         <label>Nilai
           <select value={part.props.ohms} onChange={(e) => patchPart(part.id, { ohms: Number(e.target.value) })}>

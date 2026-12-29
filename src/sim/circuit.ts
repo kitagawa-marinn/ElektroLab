@@ -19,6 +19,10 @@ const DIODE_VF = 0.7;
 const R_DIODE = 1;
 /** transistor NPN kecil: tegangan basis-emitor, penguatan arus, keadaan jenuh */
 const VBE = 0.65, R_BASE = 10, BETA = 100, VSAT = 0.1, R_SAT = 2;
+/** MOSFET kanal N logic level: ambang gerbang, hambatan saat terbuka penuh, penguatan */
+const VTH = 2, R_ON = 0.1, GM_MOS = 5;
+/** induktor: hambatan lilitan, dan kebocoran paralel yang membatasi tinggi lonjakan */
+const R_WINDING = 2, R_CORE = 10_000;
 /** hambatan dalam kapasitor, juga membatasi lonjakan arus saat diisi */
 const R_ESR = 10;
 const R_RELAY_IDLE = 5000, R_RELAY_COIL = 70, R_RELAY_IN = 4700;
@@ -104,7 +108,7 @@ export interface Solution {
 
 export interface SolveOptions {
   board?: BoardId;
-  /** muatan kapasitor (volt) dan langkah waktunya (detik); tanpa ini kapasitor dianggap terputus */
+  /** muatan kapasitor (volt), arus induktor (ampere), dan langkah waktunya (detik); tanpa dt keduanya diabaikan */
   charge?: ReadonlyMap<string, number>;
   dt?: number;
 }
@@ -139,7 +143,8 @@ function gauss(A: number[][], b: number[]): number[] {
 interface Branch { a: number; b: number; g: number; j: number } // i = g*(va-vb) + j
 /** sambungan semikonduktor: menghantar dari a ke b bila tegangannya melewati vf */
 interface Junction { part: Part; a: number; b: number; vf: number; r: number; channel: number }
-interface Transistor { part: Part; c: number; b: number; e: number; base: number }
+/** `hi` -> `lo` jalur arus utama; arus itu diatur tegangan p terhadap n */
+interface Transistor { part: Part; hi: number; lo: number; p: number; n: number; vf: number; gm: number; r: number; sat: number; base?: number }
 type Collector = 'jenuh' | 'aktif' | 'buntu';
 
 export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<string> = new Set(), options: SolveOptions = {}): Solution {
@@ -222,6 +227,16 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       case 'button': if (part.props.pressed) push(n[0], n[1], 0.1); break;
       case 'switch': fixed.push({ a: n[1], b: n[part.props.on ? 2 : 0], g: 10, j: 0 }); break;
       case 'battery': batteries.push({ part, branch: push(n[0], n[1], R_BATTERY, BATTERY_V) }); break;
+      case 'inductor': {
+        if (!options.dt) break;
+        // Euler mundur: V = R.i + L.(i - i_lama)/dt
+        const x = ((part.props.inductance ?? 100) * 1e-3) / options.dt;
+        const g = 1 / (R_WINDING + x);
+        const branch = { a: n[0], b: n[1], g, j: (options.charge?.get(part.id) ?? 0) * x * g };
+        fixed.push(branch, { a: n[0], b: n[1], g: 1 / R_CORE, j: 0 });
+        partBranches.push({ part, branch });
+        break;
+      }
       case 'capacitor': {
         const charge = options.charge?.get(part.id) ?? 0;
         if (options.dt) push(n[0], n[1], R_ESR + options.dt / ((part.props.capacitance ?? 1000) * 1e-6), charge);
@@ -241,10 +256,20 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
         if (!burned.has(part.id))
           [n[0], n[2], n[3]].forEach((a, channel) => junctions.push({ part, a, b: n[1], vf: RGB_VF[channel], r: R_LED, channel }));
         break;
-      case 'transistor':
-        transistors.push({ part, c: n[0], b: n[1], e: n[2], base: junctions.length });
-        junctions.push({ part, a: n[1], b: n[2], vf: VBE, r: R_BASE, channel: 0 });
+      case 'transistor': case 'pnp': {
+        const pnp = part.type === 'pnp';
+        const [c, b, e] = n;
+        const [p, q] = pnp ? [e, b] : [b, e];
+        transistors.push({ part, hi: pnp ? e : c, lo: pnp ? c : e, p, n: q, vf: VBE, gm: BETA / R_BASE, r: R_SAT, sat: VSAT, base: junctions.length });
+        junctions.push({ part, a: p, b: q, vf: VBE, r: R_BASE, channel: 0 });
         break;
+      }
+      case 'mosfet': {
+        const [g, d, s] = n;
+        transistors.push({ part, hi: d, lo: s, p: g, n: s, vf: VTH, gm: GM_MOS, r: R_ON, sat: 0 });
+        junctions.push({ part, a: s, b: d, vf: DIODE_VF, r: R_DIODE, channel: 0 }); // dioda bawaan
+        break;
+      }
     }
   }
   // pin yang tidak disambung ke apa pun tidak ikut dihitung: matriksnya jadi jauh lebih kecil (penting untuk Mega)
@@ -301,6 +326,9 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     const on = junctions.map(() => false);
     const collector: Collector[] = transistors.map(() => 'jenuh');
     const relayOn = relays.map(() => false);
+    /** gerbang MOSFET yang sudah melewati ambang */
+    const gate = transistors.map(() => false);
+    const active = (q: Transistor, k: number) => (q.base === undefined ? gate[k] : on[q.base]);
     /** keadaan tiap keluaran L298N: tinggi, rendah, atau lepas */
     const drive = drivers.map(() => ['', '', '', '']);
     let V: number[] = [];
@@ -325,15 +353,14 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
         if (on[k]) stamp({ a: d.a, b: d.b, g: 1 / d.r, j: -d.vf / d.r });
       });
       transistors.forEach((q, k) => {
-        if (!on[q.base] || collector[k] === 'buntu') return;
-        if (collector[k] === 'jenuh') return stamp({ a: q.c, b: q.e, g: 1 / R_SAT, j: -VSAT / R_SAT });
-        // aktif: arus kolektor = BETA x arus basis
-        const gm = BETA / R_BASE;
-        for (const [row, sign] of [[q.c, 1], [q.e, -1]] as const) {
+        if (!active(q, k) || collector[k] === 'buntu') return;
+        if (collector[k] === 'jenuh') return stamp({ a: q.hi, b: q.lo, g: 1 / q.r, j: -q.sat / q.r });
+        // aktif: arus utama sebanding dengan tegangan kendali di atas ambang
+        for (const [row, sign] of [[q.hi, 1], [q.lo, -1]] as const) {
           if (row < 0) continue;
-          if (q.b >= 0) A[row][q.b] += sign * gm;
-          if (q.e >= 0) A[row][q.e] -= sign * gm;
-          rhs[row] += sign * gm * VBE;
+          if (q.p >= 0) A[row][q.p] += sign * q.gm;
+          if (q.n >= 0) A[row][q.n] -= sign * q.gm;
+          rhs[row] += sign * q.gm * q.vf;
         }
       });
       relays.forEach((r, k) => {
@@ -371,6 +398,12 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
           if (state !== drive[k][n]) { drive[k][n] = state; changed = true; }
         });
       });
+      transistors.forEach((q, k) => {
+        if (q.base !== undefined) return;
+        const open = vAt(q.p) - vAt(q.n) > q.vf;
+        // mulai dari daerah aktif supaya beban di sisi S tidak membuatnya buka-tutup terus
+        if (open !== gate[k]) { gate[k] = open; collector[k] = 'aktif'; changed = true; }
+      });
       // ubah satu sambungan yang paling "salah" lalu hitung ulang
       let worst = -1, worstErr = 1e-6;
       junctions.forEach((d, k) => {
@@ -382,15 +415,15 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       if (changed) continue;
       // sambungan sudah benar: periksa keadaan kolektor transistor
       const wrong = transistors.findIndex((q, k) => {
-        if (!on[q.base]) return false;
-        const vce = vAt(q.c) - vAt(q.e);
-        const ib = (vAt(q.b) - vAt(q.e) - VBE) / R_BASE;
+        if (!active(q, k)) return false;
+        const vce = vAt(q.hi) - vAt(q.lo);
+        const limit = q.gm * (vAt(q.p) - vAt(q.n) - q.vf);
         const state = collector[k];
         if (state === 'jenuh') {
-          const ic = (vce - VSAT) / R_SAT;
-          if (ic > BETA * ib + 1e-9) collector[k] = 'aktif';
+          const ic = (vce - q.sat) / q.r;
+          if (ic > limit + 1e-9) collector[k] = 'aktif';
           else if (ic < -1e-6) collector[k] = 'buntu';
-        } else if (state === 'aktif' ? vce < VSAT - 1e-6 : vce > VSAT + 1e-6) collector[k] = 'jenuh';
+        } else if (state === 'aktif' ? vce < q.sat - 1e-6 : vce > q.sat + 1e-6) collector[k] = 'jenuh';
         return collector[k] !== state;
       });
       if (wrong < 0) break;
@@ -398,7 +431,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
 
     for (const { a, b, g } of [...fixed, ...pinBranches.map((p) => p.branch)]) if (g >= MIN_LINK) links.push([a, b]);
     junctions.forEach((d, k) => { if (on[k]) links.push([d.a, d.b]); });
-    transistors.forEach((q, k) => { if (on[q.base] && collector[k] !== 'buntu') links.push([q.c, q.e]); });
+    transistors.forEach((q, k) => { if (active(q, k) && collector[k] !== 'buntu') links.push([q.hi, q.lo]); });
     relays.forEach((r, k) => { links.push([r.com, relayOn[k] ? r.no : r.nc]); if (relayOn[k]) links.push([r.vcc, r.gnd]); });
     // keluaran modul yang belum berdaya tetap tertahan di GND oleh dioda di dalam chipnya
     modules.forEach((m) => m.outs.forEach((out) => links.push([out, m.gnd])));
@@ -412,7 +445,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     junctions.forEach((d, k) => {
       const v = vAt(d.a) - vAt(d.b);
       const i = junctionI(d, k);
-      if (d.part.type === 'transistor') return;
+      if (d.part.type === 'transistor' || d.part.type === 'pnp' || d.part.type === 'mosfet') return;
       if (d.part.type !== 'rgb') return void readings.set(d.part.id, { v, i });
       const r = readings.get(d.part.id) ?? { v: 0, i: 0, peak: 0, channels: [0, 0, 0] };
       r.channels![d.channel] = i;
@@ -422,11 +455,12 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       readings.set(d.part.id, r);
     });
     transistors.forEach((q, k) => {
-      const vce = vAt(q.c) - vAt(q.e);
-      const ib = junctionI(junctions[q.base], q.base);
-      const ic = !on[q.base] || collector[k] === 'buntu' ? 0
-        : collector[k] === 'jenuh' ? (vce - VSAT) / R_SAT : BETA * ib;
-      readings.set(q.part.id, { v: vce, i: ic, ib });
+      const vce = vAt(q.hi) - vAt(q.lo);
+      const control = vAt(q.p) - vAt(q.n);
+      const ic = !active(q, k) || collector[k] === 'buntu' ? 0
+        : collector[k] === 'jenuh' ? (vce - q.sat) / q.r : q.gm * (control - q.vf);
+      // `ib`: arus basis, atau tegangan gerbang untuk MOSFET
+      readings.set(q.part.id, { v: vce, i: ic, ib: q.base === undefined ? control : junctionI(junctions[q.base], q.base) });
     });
     modules.forEach((m, k) => {
       const v = vAt(m.vcc) - vAt(m.gnd);
@@ -470,7 +504,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       const a = hole(part.pins[0]), b = hole(part.pins[1]);
       v = slices.reduce((acc, s) => acc + ((a < 0 ? 0 : s.V[a] ?? 0) - (b < 0 ? 0 : s.V[b] ?? 0)) * s.weight, 0);
     }
-    result.set(part.id, { v, i, peak, ...(channels && { channels }), ...(part.type === 'transistor' && { ib }) });
+    result.set(part.id, { v, i, peak, ...(channels && { channels }), ...((part.type === 'transistor' || part.type === 'pnp' || part.type === 'mosfet') && { ib }) });
   }
 
   const warnings: string[] = [];

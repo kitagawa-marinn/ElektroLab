@@ -13,7 +13,7 @@ import { legs, Tube } from './Parts';
 
 type V3 = [number, number, number];
 export const moduleTop = (type: PartType) =>
-  ({ lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6, lm35: 4.6, dht22: 7, ir: 5.5, flame: 6.5, sound: 5.5, water: 10, magnet: 5,
+  ({ mosfet: 6.2, lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6, lm35: 4.6, dht22: 7, ir: 5.5, flame: 6.5, sound: 5.5, water: 10, magnet: 5,
     lcd2004: 11, l298n: 6, irrecv: 5.2, irtx: 4.6, color: 6, mpu6050: 5.6, touch: 6, line: 6, vibration: 5.8, rain: 8, joystick: 6.6 } as Partial<Record<PartType, number>>)[type] ?? 4;
 
 function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
@@ -145,7 +145,7 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
   }
 
   if (part.type === 'pot') return null;
-  if (part.type === 'transistor') {
+  if (part.type === 'transistor' || part.type === 'pnp') {
     return (
       <>
         {pins}
@@ -154,7 +154,22 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
           <meshPhysicalMaterial color="#1e2226" roughness={0.45} clearcoat={0.3} side={DoubleSide} />
         </mesh>
         <Box at={[x, 2.4, z]} size={[2.5, 2, 0.1]} color="#2c3136" />
-        <Label text="NPN" position={[x, 3.42, z + 0.5]} size={0.7} color="#ffffff" />
+        <Label text={part.type === 'pnp' ? 'PNP' : 'NPN'} position={[x, 3.42, z + 0.5]} size={0.7} color="#ffffff" />
+      </>
+    );
+  }
+  if (part.type === 'mosfet') {
+    // kemasan TO-220: badan hitam dengan pelat pendingin berlubang di belakang
+    return (
+      <>
+        {pins}
+        <Box at={[x, 2.8, z + 0.15]} size={[3, 2.6, 1]} color="#1e2226" />
+        <Box at={[x, 4.6, z - 0.25]} size={[3, 3.2, 0.3]} color="#b9c0c6" metal={0.9} />
+        <mesh position={[x, 5.3, z - 0.07]}>
+          <circleGeometry args={[0.55, 24]} />
+          <meshStandardMaterial color="#20242a" />
+        </mesh>
+        <Label text="MOSFET" position={[x, 2.8, z + 0.68]} size={0.6} color="#ffffff" flat={false} />
       </>
     );
   }

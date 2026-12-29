@@ -70,8 +70,9 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
   `switch`, `String` dasar, `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`,
   `LiquidCrystal_I2C`, `DHT`, `Adafruit_SSD1306`, `IRremote`, `MPU6050_light`, dan `Wire` (termasuk pemindai
   alamat I2C dan membaca register MPU6050). Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
-- Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Belum ada induktor, PNP, atau MOSFET.
-- Transistor dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
+- Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Induktor hanya
+  mengalami perubahan arus yang lebih cepat dari yang tampak mata; lonjakannya diberi petunjuk.
+- Transistor (NPN dan PNP), MOSFET kanal N, dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
   sehingga lonjakan tegangan saat dimatikan tidak disimulasikan.
 - ATtiny85 tidak punya Serial Monitor. Leonardo tidak bisa menjadi keyboard atau mouse USB di simulator.
 - ESP32, ESP8266, STM32, dan Pico: WiFi, Bluetooth, DAC, sensor sentuh, `ledc`, dan PIO belum didukung.

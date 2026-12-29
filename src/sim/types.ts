@@ -4,7 +4,8 @@ export type PartType =
   | 'lm35' | 'dht22' | 'ir' | 'flame' | 'sound' | 'water' | 'magnet'
   | 'capacitor' | 'diode' | 'transistor' | 'battery' | 'motor' | 'rgb' | 'switch' | 'relay'
   | 'gearmotor' | 'l298n' | 'irrecv' | 'irtx' | 'color' | 'mpu6050' | 'lcd2004'
-  | 'touch' | 'line' | 'vibration' | 'rain' | 'joystick';
+  | 'touch' | 'line' | 'vibration' | 'rain' | 'joystick'
+  | 'pnp' | 'mosfet' | 'inductor';
 export type LedColor = 'merah' | 'kuning' | 'hijau' | 'biru';
 
 export interface PartProps {
@@ -33,6 +34,8 @@ export interface PartProps {
   level?: number;
   /** kapasitor, dalam mikrofarad */
   capacitance?: number;
+  /** induktor, dalam milihenry */
+  inductance?: number;
   /** posisi sakelar geser: false = COM ke 1, true = COM ke 2 */
   on?: boolean;
   /** kemiringan sensor gyroscope, derajat */
@@ -62,6 +65,7 @@ export const PIN_COUNT: Record<PartType, number> = {
   lm35: 3, dht22: 3, ir: 3, flame: 3, sound: 3, water: 3, magnet: 3,
   capacitor: 2, diode: 2, transistor: 3, battery: 2, motor: 2, rgb: 4, switch: 3, relay: 6,
   gearmotor: 2, l298n: 12, irrecv: 3, irtx: 3, color: 7, mpu6050: 4, lcd2004: 4, touch: 3, line: 3, vibration: 3, rain: 3, joystick: 5,
+  pnp: 3, mosfet: 3, inductor: 2,
 };
 export const PART_NAME: Record<PartType, string> = {
   wire: 'Kabel', resistor: 'Resistor', led: 'LED', button: 'Tombol', pot: 'Potensiometer', buzzer: 'Buzzer', ldr: 'Sensor cahaya',
@@ -73,7 +77,7 @@ export const PART_NAME: Record<PartType, string> = {
   rgb: 'LED RGB', switch: 'Sakelar geser', relay: 'Modul relay',
   gearmotor: 'Motor gearbox', l298n: 'Driver motor L298N', irrecv: 'Penerima IR', irtx: 'Pemancar IR', color: 'Sensor warna TCS3200',
   mpu6050: 'Gyroscope MPU6050', lcd2004: 'LCD 20x4 I2C', touch: 'Sensor sentuh', line: 'Sensor garis', vibration: 'Sensor getar',
-  rain: 'Sensor hujan', joystick: 'Joystick',
+  rain: 'Sensor hujan', joystick: 'Joystick', pnp: 'Transistor PNP', mosfet: 'MOSFET N', inductor: 'Induktor',
 };
 /** komponen yang menempati kolom berurutan: urutan kakinya dari kolom paling kiri */
 export const MODULE_PINS: Partial<Record<PartType, string[]>> = {
@@ -94,6 +98,8 @@ export const MODULE_PINS: Partial<Record<PartType, string[]>> = {
   water: ['S', 'VCC', 'GND'],
   magnet: ['VCC', 'GND', 'DO'],
   transistor: ['C', 'B', 'E'],
+  pnp: ['C', 'B', 'E'],
+  mosfet: ['G', 'D', 'S'],
   rgb: ['R', 'GND', 'G', 'B'],
   switch: ['1', 'COM', '2'],
   relay: ['VCC', 'GND', 'IN', 'COM', 'NO', 'NC'],
@@ -115,7 +121,7 @@ export const DEFAULT_PROPS: Partial<Record<PartType, PartProps>> = {
   pir: { motion: false }, gas: { gas: 0.2 }, soil: { moisture: 0.5 },
   lm35: { temperature: 28 }, dht22: { temperature: 28, humidity: 60 }, ir: { detected: false }, flame: { detected: false },
   sound: { sound: 0.1 }, water: { level: 0 }, magnet: { detected: false },
-  switch: { on: false }, capacitor: { capacitance: 1000 },
+  switch: { on: false }, capacitor: { capacitance: 1000 }, inductor: { inductance: 100 },
   color: { color: '#d62828' }, mpu6050: { angleX: 0, angleY: 0, angleZ: 0 }, touch: { detected: false }, line: { detected: false },
   vibration: { detected: false }, rain: { rain: 0 }, joystick: { x: 0.5, y: 0.5, detected: false },
 };

@@ -87,6 +87,15 @@ const ITEMS: Item[] = [
   { id: 'transistor', name: 'Transistor NPN', use: 'Sakelar atau penguat: arus kecil mengatur arus besar.',
     facts: [['Kaki', 'C, B, E (seperti BC547)'], ['Menyala', 'B sekitar 0,65 V di atas E'], ['Penguatan', '±100 kali'], ['Basis', 'selalu pakai resistor, ±1 kΩ']],
     tip: 'Urutan kaki transistor asli berbeda-beda. Cek datasheet tipe yang kamu pakai.', part: { type: 'transistor', pins: [-1, 0, 1] } },
+  { id: 'pnp', name: 'Transistor PNP', use: 'Sakelar di sisi +: menyala saat basis ditarik rendah.',
+    facts: [['Kaki', 'C, B, E (seperti BC557)'], ['Menyala', 'B sekitar 0,65 V di bawah E'], ['E', 'ke sisi +'], ['Basis', 'selalu pakai resistor, ±1 kΩ']],
+    tip: 'Dengan pin Arduino, E harus di 5V (bukan 9V) supaya pin HIGH benar-benar mematikannya.', part: { type: 'pnp', pins: [-1, 0, 1] } },
+  { id: 'mosfet', name: 'MOSFET N', use: 'Sakelar untuk arus besar yang diatur tegangan, hampir tanpa arus dari pin.',
+    facts: [['Kaki', 'G, D, S (seperti IRLZ44N)'], ['Mulai terbuka', 'G sekitar 2 V di atas S'], ['Terbuka penuh', '±4 V'], ['Di dalamnya', 'ada dioda dari S ke D']],
+    tip: 'Pilih tipe logic level, dan beri resistor 10 kΩ dari G ke GND supaya gerbangnya tidak mengambang.', part: { type: 'mosfet', pins: [-1, 0, 1] } },
+  { id: 'inductor', name: 'Induktor', use: 'Kumparan kawat yang menahan perubahan arus.',
+    facts: [['Satuan', 'henry, biasanya mH'], ['Saat stabil', 'seperti kawat biasa'], ['Saat diputus', 'muncul lonjakan tegangan'], ['Di simulator', '1, 10, 100 mH, dan 1 H']],
+    tip: 'Pasang dioda paralel (flyback) pada kumparan, motor, atau relay yang diputus dengan transistor.', part: { type: 'inductor', pins: [-2, 2], props: { inductance: 100 } } },
   { id: 'battery', name: 'Baterai 9V', use: 'Sumber daya terpisah dari Arduino.',
     facts: [['Tegangan', '9 V'], ['Kutub', 'kabel merah +, hitam −'], ['Di simulator', 'memberi daya saat Jalankan ditekan']],
     tip: 'Bila dipakai bersama Arduino, sambungkan GND-nya. Jangan pernah sambungkan 9 V ke pin.', part: { type: 'battery', pins: [-1.5, 1.5] } },
@@ -228,7 +237,7 @@ export function Catalog() {
   const boardId: BoardId | null = id === 'arduino' ? 'uno' : id in BOARDS ? (id as BoardId) : null;
   const wide = boardId ? BOARDS[boardId].body.w : 0;
   const view = boardId ? { pos: [0, 30, 26], min: 10, y: 0, far: wide > 30 ? 1.3 : wide < 18 ? 0.75 : 1 }
-    : id === 'battery' ? { pos: [10, 13, 20], min: 10, y: 3 } : id === 'relay' || id === 'motor' || id === 'capacitor' || id === 'rgb' ? { pos: [7, 9, 13], min: 6, y: 1.8 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
+    : id === 'mosfet' ? { pos: [8, 10, 15], min: 7, y: 3.2 } : id === 'battery' ? { pos: [10, 13, 20], min: 10, y: 3 } : id === 'relay' || id === 'motor' || id === 'capacitor' || id === 'rgb' ? { pos: [7, 9, 13], min: 6, y: 1.8 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
     : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'oled' ? { pos: [6, 11, 21], min: 8, y: 3.5 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
     : id === 'lcd2004' ? { pos: [9, 15, 32], min: 12, y: 5 } : id === 'l298n' ? { pos: [8, 17, 17], min: 10, y: 1.5 } : id === 'gearmotor' ? { pos: [7, 9, 17], min: 8, y: 2.5 }
     : id === 'joystick' || id === 'color' || id === 'rain' ? { pos: [9, 14, 15], min: 9, y: 2.5 }

@@ -39,7 +39,9 @@ function noise(pin: number, slot: number) {
 export class Machine {
   readonly board: BoardSpec;
   pins: PinState[];
-  /** tegangan tiap kapasitor */
+  /** waktu terakhir induktor menghasilkan lonjakan tegangan */
+  private spiked = -Infinity;
+  /** tegangan tiap kapasitor, arus tiap induktor */
   private charge = new Map<string, number>();
   private chargedAt = 0;
   burned = new Set<string>();
@@ -84,17 +86,21 @@ export class Machine {
     return solve(this.parts, this.pins, this.burned, { board: this.board.id, charge: this.charge, dt: CAP_STEP_US / 1e6 });
   }
 
-  /** isi/kosongkan kapasitor sampai waktu sekarang */
+  /** majukan isi kapasitor dan arus induktor sampai waktu sekarang */
   private integrate() {
-    const caps = this.parts.filter((p) => p.type === 'capacitor');
-    if (!caps.length) { this.chargedAt = this.time; return; }
+    const stores = this.parts.filter((p) => p.type === 'capacitor' || p.type === 'inductor');
+    if (!stores.length) { this.chargedAt = this.time; return; }
     while (this.chargedAt < this.time) {
       if (Date.now() > deadline) throw new SketchError('Program terlalu berat untuk dinilai', 0);
       const us = Math.min(CAP_STEP_US, this.time - this.chargedAt);
       const sol = solve(this.parts, this.pins, this.burned, { board: this.board.id, charge: this.charge, dt: us / 1e6 });
-      for (const p of caps) {
-        const i = sol.parts.get(p.id)?.i ?? 0;
-        this.charge.set(p.id, (this.charge.get(p.id) ?? 0) + (i * us) / (p.props.capacitance ?? 1000));
+      for (const p of stores) {
+        const reading = sol.parts.get(p.id);
+        const i = reading?.i ?? 0;
+        if (p.type === 'inductor') {
+          this.charge.set(p.id, i);
+          if (Math.abs(reading?.v ?? 0) > 30) this.spiked = this.time;
+        } else this.charge.set(p.id, (this.charge.get(p.id) ?? 0) + (i * us) / (p.props.capacitance ?? 1000));
       }
       this.chargedAt += us;
       this.cache = null;
@@ -220,6 +226,8 @@ export class Machine {
   hints(): string[] {
     const ir = this.ir.receive !== null || this.ir.sending;
     const floating = this.floatingHints();
+    if (this.time - this.spiked < 3_000_000)
+      floating.push('Lonjakan tegangan tinggi di induktor saat arusnya diputus. Di alat asli bisa merusak transistor: pasang dioda paralel dengan garisnya ke sisi +.');
     const ready = this.lcds.some((o) => o.ready) || this.oleds.some((o) => o.ready);
     if (!ready && !this.motion.used && !ir) return floating;
     const sol = this.solution();
