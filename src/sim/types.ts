@@ -44,6 +44,8 @@ export interface PartProps {
   y?: number;
   /** air hujan di permukaan sensor 0..1 */
   rain?: number;
+  /** alamat I2C layar; tanpa ini memakai alamat bawaannya */
+  address?: number;
 }
 
 export interface Part {
@@ -116,6 +118,11 @@ export const DEFAULT_PROPS: Partial<Record<PartType, PartProps>> = {
   switch: { on: false }, capacitor: { capacitance: 1000 },
   color: { color: '#d62828' }, mpu6050: { angleX: 0, angleY: 0, angleZ: 0 }, touch: { detected: false }, line: { detected: false },
   vibration: { detected: false }, rain: { rain: 0 }, joystick: { x: 0.5, y: 0.5, detected: false },
+};
+
+/** alamat I2C yang bisa dipilih di tiap layar; yang pertama bawaannya */
+export const I2C_ADDRESSES: Partial<Record<PartType, number[]>> = {
+  lcd: [0x27, 0x26, 0x25, 0x3f], lcd2004: [0x27, 0x26, 0x25, 0x3f], oled: [0x3c, 0x3d], mpu6050: [0x68],
 };
 
 export interface PinState {

@@ -2,7 +2,7 @@
 import { REMOTE_KEYS } from '../arduino/ir';
 import { describePin } from '../sim/board';
 import { R_BUZZER, R_MOTOR, type Reading } from '../sim/circuit';
-import { ldrOhms, type LedColor, type Part } from '../sim/types';
+import { I2C_ADDRESSES, ldrOhms, type LedColor, type Part } from '../sim/types';
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { PART_NAME, useBoard, useParts, useStore, WIRE_COLORS, type Tool } from '../store';
@@ -170,6 +170,13 @@ function Inspector({ part }: { part: Part }) {
         </p>
       )}
       {running && screen && <ScreenView screen={screen} />}
+      {(I2C_ADDRESSES[part.type]?.length ?? 0) > 1 && (
+        <label>Alamat I2C
+          <select value={part.props.address ?? I2C_ADDRESSES[part.type]![0]} onChange={(e) => patchPart(part.id, { address: Number(e.target.value) })}>
+            {I2C_ADDRESSES[part.type]!.map((a) => <option key={a} value={a}>0x{a.toString(16).toUpperCase()}</option>)}
+          </select>
+        </label>
+      )}
       {CONTROLS[part.type]?.map((c) => (
         <label key={c.key}>{c.label}: {c.show(Number(part.props[c.key] ?? 0))}
           <input type="range" min={c.min} max={c.max} step={c.step} value={Number(part.props[c.key] ?? 0)}

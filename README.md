@@ -66,9 +66,10 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 
 ## Batasan versi ini
 
-- Bahasa Arduino yang didukung: variabel, array 1 dimensi, `#define`, fungsi, `if`, `for`, `while`, `do`,
+- Bahasa Arduino yang didukung: variabel, array 1 dan 2 dimensi, `#define`, fungsi, `if`, `for`, `while`, `do`,
   `switch`, `String` dasar, `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`,
-  `LiquidCrystal_I2C`, `DHT`, `IRremote`, dan `MPU6050_light`. Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
+  `LiquidCrystal_I2C`, `DHT`, `Adafruit_SSD1306`, `IRremote`, `MPU6050_light`, dan `Wire` (termasuk pemindai
+  alamat I2C dan membaca register MPU6050). Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
 - Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Belum ada induktor, PNP, atau MOSFET.
 - Transistor dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
   sehingga lonjakan tegangan saat dimatikan tidak disimulasikan.
@@ -80,10 +81,13 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
   bawaan board (SDA/SCL): Uno dan Nano A4/A5, Mega 20/21, ESP32 GPIO21/22, ESP32-C3 GPIO8/9,
   NodeMCU dan D1 Mini D2/D1, Pico GP4/GP5, Leonardo 2/3, ATtiny85 P0/P2, Blue Pill PB7/PB6.
 - Inframerah hanya protokol NEC: tombol remote muncul di panel penerima IR, dan pemancar selalu sampai
-  ke penerima. MPU6050 hanya lewat library `MPU6050_light` (bukan register `Wire` langsung). L298N
+  ke penerima. L298N
   menurunkan tegangan sekitar 1,4 V dan butuh GND bersama. Nilai `pulseIn` sensor warna hanya model,
   alat asli harus dikalibrasi.
-- Pin `INPUT` yang tidak tersambung selalu terbaca `LOW` (di papan asli nilainya acak).
+- Pin `INPUT` yang tidak ditentukan apa pun (mengambang) terbaca acak, disertai petunjuk. Acaknya dibuat
+  sama untuk waktu yang sama agar penilaian bisa diulang.
+- Tiap LCD/OLED punya isi sendiri bila alamat I2C-nya berbeda (atur di panel modul). Maksimal 4 LCD,
+  2 OLED, 250 komponen, dan 50.000 karakter kode.
 - Tombol disederhanakan menjadi 2 kaki. Timing hanya perkiraan, tidak setara chip asli.
 - Rekap guru menunjukkan rangkaian yang lulus uji, bukan bukti bahwa siswa mengerjakannya sendiri.
   Contoh jawaban bisa dilihat tanpa masuk. Anggap sebagai catatan latihan, bukan nilai ujian.

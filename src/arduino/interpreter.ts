@@ -24,9 +24,14 @@ export interface Host {
   servoAttach(servo: number, pin: number | null): void;
   servoWrite(servo: number, angle: number): void;
   servoRead(servo: number): { angle: number; attached: boolean };
-  lcd(method: string, args: number[], text: string, data?: readonly unknown[]): void;
-  oled(method: string, args: number[], text: string, data?: readonly unknown[]): { value: number; cost: number };
-  textBounds(text: string, x: number, y: number): [number, number, number, number];
+  /** tiap objek layar di kode punya pegangan sendiri, jadi isinya terpisah */
+  lcdCreate(address: number, cols: number, rows: number): number;
+  lcd(screen: number, method: string, args: number[], text: string, data?: readonly unknown[]): void;
+  oledCreate(): number;
+  oled(screen: number, method: string, args: number[], text: string, data?: readonly unknown[]): { value: number; cost: number };
+  textBounds(screen: number, text: string, x: number, y: number): [number, number, number, number];
+  /** perintah Wire mentah (bus I2C) */
+  wire(method: string, args: number[]): number;
   /** penerima atau pemancar IR mulai dipakai; `pin` null = pin bawaan library (3) */
   irBegin(role: 'receive' | 'send', pin: number | null): void;
   irDecode(): boolean;
@@ -76,7 +81,9 @@ const BUILTINS: Record<string, [number, number, Type]> = {
   sqrt: [1, 1, 'float'], pow: [2, 2, 'float'], round: [1, 1, 'long'],
   isnan: [1, 1, 'bool'], pulseIn: [2, 3, 'long'], F: [1, 1, 'String'],
   'Serial.begin': [1, 1, 'void'], 'Serial.print': [1, 2, 'void'], 'Serial.println': [0, 2, 'void'],
-  'Wire.begin': [0, 3, 'void'], 'Wire.setClock': [1, 1, 'void'],
+  'Wire.begin': [0, 3, 'void'], 'Wire.setClock': [1, 1, 'void'], 'Wire.beginTransmission': [1, 1, 'void'],
+  'Wire.write': [1, 2, 'int'], 'Wire.endTransmission': [0, 1, 'byte'], 'Wire.requestFrom': [2, 3, 'byte'],
+  'Wire.available': [0, 0, 'int'], 'Wire.read': [0, 0, 'int'],
   sin: [1, 1, 'float'], cos: [1, 1, 'float'], tan: [1, 1, 'float'], atan2: [2, 2, 'float'], floor: [1, 1, 'long'], ceil: [1, 1, 'long'],
   radians: [1, 1, 'float'], degrees: [1, 1, 'float'], sizeof: [1, 1, 'int'], strlen: [1, 1, 'int'],
   sprintf: [2, 12, 'int'], snprintf: [3, 13, 'int'], dtostrf: [4, 4, 'String'],
@@ -135,8 +142,8 @@ const LIBRARY: Record<string, [string[], number, number]> = {
 
 function wrap(type: Type, v: number): number {
   switch (type) {
-    case 'int': return (Math.trunc(v) << 16) >> 16;
-    case 'uint': return Math.trunc(v) & 0xffff;
+    case 'int': case 'short': return (Math.trunc(v) << 16) >> 16;
+    case 'uint': case 'ushort': return Math.trunc(v) & 0xffff;
     case 'long': return Math.trunc(v) | 0;
     case 'ulong': return Math.trunc(v) >>> 0;
     case 'byte': return Math.trunc(v) & 0xff;
@@ -146,7 +153,7 @@ function wrap(type: Type, v: number): number {
   }
 }
 
-const RANK: Record<Type, number> = { Servo: 0, LCD: 0, DHT: 0, OLED: 0, IRrecv: 0, IRsend: 0, IRResults: 0, MPU: 0, void: 0, bool: 1, char: 2, byte: 3, int: 4, uint: 5, long: 6, ulong: 7, float: 8, String: 9 };
+const RANK: Record<Type, number> = { Servo: 0, LCD: 0, DHT: 0, OLED: 0, IRrecv: 0, IRsend: 0, IRResults: 0, MPU: 0, void: 0, bool: 1, char: 2, byte: 3, short: 3.5, ushort: 3.6, int: 4, uint: 5, long: 6, ulong: 7, float: 8, String: 9 };
 const wider = (a: Type, b: Type): Type => {
   const t = RANK[a] >= RANK[b] ? a : b;
   return RANK[t] < RANK.int ? 'int' : t;
@@ -314,6 +321,7 @@ export function* execute(program: Program, host: Host): Run {
   const sized = (t: Type): Type => (!host.wideInt ? t : t === 'int' ? 'long' : t === 'uint' ? 'ulong' : t);
   const globals: Env = { vars: new Map(), up: null };
   const statics = new Map<object, Slot>();
+  const screens = new Map<object, number>();
   let depth = 0;
   let seed = 1;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -581,7 +589,7 @@ export function* execute(program: Program, host: Host): Run {
         return value;
       }
       if (method === 'getTextBounds') {
-        const box = host.textBounds(format(args[0], e.args[0].type!), n[1], n[2]);
+        const box = host.textBounds(h, format(args[0], e.args[0].type!), n[1], n[2]);
         for (let k = 0; k < 4; k++) {
           const out = e.args[3 + k];
           if (out.k !== 'ref' || (out.e.k !== 'id' && out.e.k !== 'index'))
@@ -598,11 +606,11 @@ export function* execute(program: Program, host: Host): Run {
       }
       const data = args.find((a) => Array.isArray(a)) as Value[] | undefined;
       if (object.type === 'LCD') {
-        host.lcd(method, n, text, data);
+        host.lcd(h, method, n, text, data);
         yield 40;
         return 0;
       }
-      const done = host.oled(method, n, text, data);
+      const done = host.oled(h, method, n, text, data);
       yield done.cost;
       return done.value;
     }
@@ -652,6 +660,11 @@ export function* execute(program: Program, host: Host): Run {
       case 'isnan': return Number.isNaN(n[0]) ? 1 : 0;
       case 'F': return args[0];
       case 'Wire.begin': case 'Wire.setClock': return 0;
+      case 'Wire.beginTransmission': case 'Wire.write': case 'Wire.available': case 'Wire.read':
+        return host.wire(method, n);
+      case 'Wire.endTransmission': case 'Wire.requestFrom':
+        yield 100;
+        return host.wire(method, n);
       case 'sin': return Math.sin(n[0]);
       case 'cos': return Math.cos(n[0]);
       case 'tan': return Math.tan(n[0]);
@@ -661,7 +674,7 @@ export function* execute(program: Program, host: Host): Run {
       case 'radians': return (n[0] * Math.PI) / 180;
       case 'degrees': return (n[0] * 180) / Math.PI;
       case 'sizeof': {
-        const bytes = { int: host.wideInt ? 4 : 2, uint: host.wideInt ? 4 : 2, long: 4, ulong: 4, float: 4 }[e.args[0].type as string] ?? 1;
+        const bytes = { int: host.wideInt ? 4 : 2, uint: host.wideInt ? 4 : 2, short: 2, ushort: 2, long: 4, ulong: 4, float: 4 }[e.args[0].type as string] ?? 1;
         const v = args[0];
         if (typeof v === 'string') return v.length + 1;
         return Array.isArray(v) ? v.flat().length * bytes : bytes;
@@ -710,11 +723,16 @@ export function* execute(program: Program, host: Host): Run {
       if (OBJECT_TYPES.includes(s.type)) {
         const args: number[] = [];
         for (const a of d.args ?? []) args.push(Number(yield* evaluate(a, env)));
-        const handle = s.type === 'Servo' ? host.servoCreate() : s.type === 'DHT' || s.type === 'IRrecv' ? args[0] : 0;
-        if (s.type === 'LCD') host.lcd('config', [args[1], args[2]], '');
         if (s.type === 'IRsend' && args.length) host.irBegin('send', args[0]);
         if (s.type === 'OLED' && (args[0] !== 128 || args[1] !== 64))
           throw new SketchError('Simulator hanya punya OLED 128x64: tulis display(128, 64, &Wire, -1)', d.line);
+        // layar yang dideklarasikan di dalam fungsi tetap layar yang sama tiap dipanggil
+        let handle = screens.get(d);
+        if (handle === undefined) {
+          handle = s.type === 'Servo' ? host.servoCreate() : s.type === 'DHT' || s.type === 'IRrecv' ? args[0]
+            : s.type === 'LCD' ? host.lcdCreate(args[0], args[1], args[2]) : s.type === 'OLED' ? host.oledCreate() : 0;
+          if (s.type === 'LCD' || s.type === 'OLED') screens.set(d, handle);
+        }
         env.vars.set(d.name, { type: s.type, value: handle, isConst: true });
         continue;
       }

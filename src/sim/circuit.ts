@@ -25,6 +25,8 @@ const R_RELAY_IDLE = 5000, R_RELAY_COIL = 70, R_RELAY_IN = 4700;
 const RGB_VF = [2.0, 3.0, 3.0];
 /** L298N: hambatan keluaran dan tegangan yang "hilang" di transistor dalamnya */
 const R_DRIVE = 1, DRIVE_DROP = 1.4;
+/** sambungan dengan hambatan sampai 20 MΩ masih menentukan tegangan; di atas itu dianggap mengambang */
+const MIN_LINK = 1 / 20e6;
 
 export interface Reading {
   v: number; i: number; peak: number;
@@ -96,6 +98,8 @@ export interface Solution {
   engaged: ReadonlySet<string>;
   /** nama jaringan listrik sebuah lubang; dua lubang tersambung bila namanya sama */
   net: (holeId: string) => string;
+  /** tidak ada jalur ke GND atau sumber tegangan: tegangannya tidak menentu */
+  floats: (holeId: string) => boolean;
 }
 
 export interface SolveOptions {
@@ -275,6 +279,8 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
   const overvolt = new Map<PartType, number>();
   let batteryShort = false;
   let capacitorReversed = false;
+  /** pasangan simpul yang tersambung oleh sesuatu yang menghantar */
+  const links: [number, number][] = [];
 
   for (let s = 0; s + 1 < times.length; s++) {
     const t = times[s], weight = times[s + 1] - t;
@@ -390,6 +396,14 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       if (wrong < 0) break;
     }
 
+    for (const { a, b, g } of [...fixed, ...pinBranches.map((p) => p.branch)]) if (g >= MIN_LINK) links.push([a, b]);
+    junctions.forEach((d, k) => { if (on[k]) links.push([d.a, d.b]); });
+    transistors.forEach((q, k) => { if (on[q.base] && collector[k] !== 'buntu') links.push([q.c, q.e]); });
+    relays.forEach((r, k) => { links.push([r.com, relayOn[k] ? r.no : r.nc]); if (relayOn[k]) links.push([r.vcc, r.gnd]); });
+    // keluaran modul yang belum berdaya tetap tertahan di GND oleh dioda di dalam chipnya
+    modules.forEach((m) => m.outs.forEach((out) => links.push([out, m.gnd])));
+    drivers.forEach((d, k) => d.outs.forEach((out, n) => { if (drive[k][n]) links.push([out, drive[k][n] === 'H' ? d.vcc : d.gnd]); }));
+
     const current = ({ a, b, g, j }: Branch) => g * (vAt(a) - vAt(b)) + j;
     const readings = new Map<string, Omit<Reading, 'peak'> & { peak?: number }>();
     for (const { part, branch } of partBranches)
@@ -482,5 +496,22 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     if (n === undefined) return floating.get(root) ?? 0;
     return slices.reduce((acc, s) => acc + (s.V[n] ?? 0) * s.weight, 0);
   };
-  return { volt, parts: result, warnings, powered, engaged, net: (id) => find(stripKey(id)) };
+  let grounded: Set<number> | null = null;
+  const floats = (id: string) => {
+    const root = find(stripKey(id));
+    if (root === gndRoot) return false;
+    const n = index.get(root);
+    if (n === undefined) return true;
+    if (!grounded) {
+      const next = new Map<number, number[]>();
+      for (const [a, b] of links)
+        for (const [x, y] of [[a, b], [b, a]]) next.set(x, [...(next.get(x) ?? []), y]);
+      grounded = new Set([-1]);
+      const queue = [-1];
+      for (let k = 0; k < queue.length; k++)
+        for (const y of next.get(queue[k]) ?? []) if (!grounded.has(y)) { grounded.add(y); queue.push(y); }
+    }
+    return !grounded.has(n);
+  };
+  return { volt, parts: result, warnings, powered, engaged, net: (id) => find(stripKey(id)), floats };
 }

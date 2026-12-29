@@ -15,6 +15,7 @@ export interface Screen {
 const DDRAM = 40; // chip LCD menyimpan 40 karakter per baris, yang terlihat 16 atau 20
 
 export class Lcd {
+  address = 0x27;
   ready = false;
   private backlight = false;
   /** ukuran yang ditulis di kode: LiquidCrystal_I2C lcd(0x27, cols, rows) */
@@ -47,9 +48,10 @@ export class Lcd {
 
   command(method: string, args: number[], text: string, data?: ArrayLike<unknown>) {
     switch (method) {
-      case 'config':
-        this.cols = Math.max(8, Math.min(DDRAM, Math.trunc(args[0]) || 16));
-        this.rows = Math.max(1, Math.min(4, Math.trunc(args[1]) || 2));
+      case 'config': // LiquidCrystal_I2C lcd(alamat, kolom, baris)
+        this.address = Math.trunc(args[0]) || 0x27;
+        this.cols = Math.max(8, Math.min(DDRAM, Math.trunc(args[1]) || 16));
+        this.rows = Math.max(1, Math.min(4, Math.trunc(args[2]) || 2));
         break;
       case 'init': case 'begin': this.clear(); this.ready = true; this.visible = true; break;
       case 'clear': this.clear(); break;
@@ -112,6 +114,7 @@ const SCROLL_US = 30_000; // gulir bawaan chip: kira-kira 1 piksel tiap 30 ms
 const int = (v: number) => Math.max(-32768, Math.min(32767, Math.trunc(v) || 0));
 
 export class Oled {
+  address = 0x3c;
   ready = false;
   /** sudah menggambar ke buffer / sudah memanggil display() */
   drew = false;
@@ -244,7 +247,7 @@ export class Oled {
     let us = 0;
     let draws = true;
     switch (method) {
-      case 'begin': this.ready = true; this.buffer.fill(0); result = 1; draws = false; break;
+      case 'begin': this.address = a[1] || 0x3c; this.ready = true; this.buffer.fill(0); result = 1; draws = false; break;
       case 'display': this.front.set(this.buffer); this.shown = true; this.version++; us = 25_000; draws = false; break;
       case 'clearDisplay': this.buffer.fill(0); this.x = this.y = 0; us = 100; break;
       case 'setTextSize': this.sx = Math.max(1, Math.min(10, a[0])); this.sy = Math.max(1, Math.min(10, a[1] ?? a[0])); draws = false; break;

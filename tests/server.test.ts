@@ -162,7 +162,7 @@ describe('lapisan HTTP', () => {
   it('menolak format yang salah dan data terlalu besar', async () => {
     expect((await post('{}', { 'content-type': 'text/plain' })).status).toBe(415);
     expect((await post('{')).status).toBe(400);
-    expect((await post(`"${'a'.repeat(100_001)}"`)).status).toBe(413);
+    expect((await post(`"${'a'.repeat(250_001)}"`)).status).toBe(413);
     expect((await post('null')).status).toBe(400);
   });
   it('mengerem pembuatan kelas dari satu alamat', async () => {

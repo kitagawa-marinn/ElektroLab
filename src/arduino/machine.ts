@@ -1,7 +1,7 @@
 // Papan virtual: menjalankan sketch dan menghitung rangkaian pada waktu simulasi.
 import { BOARDS, type BoardId, type BoardSpec } from '../sim/boards.js';
 import { solve, type Solution } from '../sim/circuit.js';
-import { defaultPins, MODULE_PINS, PART_NAME, type Part, type PartType, type PinState } from '../sim/types.js';
+import { defaultPins, I2C_ADDRESSES, MODULE_PINS, PART_NAME, type Part, type PartType, type PinState } from '../sim/types.js';
 import { blankOled, Lcd, Oled, type Screen } from './display.js';
 import { compile, execute, type Host, type Run } from './interpreter.js';
 import { necFrame } from './ir.js';
@@ -25,6 +25,16 @@ export function withTimeLimit<T>(ms: number, job: () => T): T {
 }
 
 const isScreen = (p: Part) => p.type === 'lcd' || p.type === 'lcd2004' || p.type === 'oled';
+const addressOfPart = (p: Part) => p.props.address ?? I2C_ADDRESSES[p.type]![0];
+const hexByte = (v: number) => `0x${v.toString(16).toUpperCase().padStart(2, '0')}`;
+const int16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v))) & 0xffff;
+
+/** angka "acak" yang tetap sama untuk pin dan waktu yang sama, supaya penilaian bisa diulang */
+function noise(pin: number, slot: number) {
+  let h = Math.imul(pin + 1, 0x9e3779b1) ^ Math.imul(slot + 7, 0x5f356495);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  return (h ^ (h >>> 13)) >>> 0;
+}
 
 export class Machine {
   readonly board: BoardSpec;
@@ -39,8 +49,12 @@ export class Machine {
   /** sudut tiap komponen servo */
   angles = new Map<string, number>();
   private servos: { pin: number | null; angle: number }[] = [];
-  private lcd = new Lcd();
-  private oled = new Oled();
+  private lcds: Lcd[] = [];
+  private oleds: Oled[] = [];
+  private bus = { address: 0, out: [] as number[], in: [] as number[] };
+  private mpu = { pointer: 0, awake: false, gyroRange: 0, accRange: 0, asleepRead: false };
+  /** pin yang baru saja dibaca saat mengambang -> waktunya */
+  private unsure = new Map<number, number>();
   private ir = { receive: null as number | null, send: null as number | null, data: 0, pending: false, sending: false };
   private flash = new Map<string, number>();
   private motion = { at: -Infinity, angle: [0, 0, 0], rate: [0, 0, 0], temperature: 0, used: false };
@@ -156,6 +170,15 @@ export class Machine {
     return { ok: sda === a && scl === b, swapped: sda === b && scl === a, sda: sda === a, scl: scl === b };
   }
 
+  /** objek di kode yang berbicara dengan modul layar ini */
+  private driver<S extends Lcd | Oled>(part: Part, objects: S[]): S | undefined {
+    const match = objects.find((o) => o.address === addressOfPart(part));
+    if (match || part.props.address !== undefined || objects.length !== 1) return match;
+    // satu layar dan satu objek, alamat modul belum diatur: alamat apa pun diterima
+    const alone = this.parts.filter((q) => isScreen(q) && (q.type === 'oled') === (part.type === 'oled')).length === 1;
+    return alone ? objects[0] : undefined;
+  }
+
   /** isi tiap layar yang menyala */
   screens(): Map<string, Screen> {
     const sol = this.solution();
@@ -163,24 +186,48 @@ export class Machine {
     for (const p of this.parts) {
       if (!isScreen(p) || !sol.powered.has(p.id)) continue;
       const wired = this.i2c(p, sol).ok;
-      if (p.type === 'oled') out.set(p.id, wired && this.oled.ready ? this.oled.view(this.time) : blankOled());
-      else {
+      if (p.type === 'oled') {
+        const oled = this.driver(p, this.oleds);
+        out.set(p.id, wired && oled?.ready ? oled.view(this.time) : blankOled());
+      } else {
         const [cols, rows] = p.type === 'lcd2004' ? [20, 4] : [16, 2];
-        out.set(p.id, wired && this.lcd.ready ? this.lcd.view(this.time, cols, rows) : { lines: Array<string>(rows).fill(''), backlight: false });
+        const lcd = this.driver(p, this.lcds);
+        out.set(p.id, wired && lcd?.ready ? lcd.view(this.time, cols, rows) : { lines: Array<string>(rows).fill(''), backlight: false });
       }
     }
     return out;
   }
 
+  /** objek layar di kode yang tidak punya modul dengan alamat yang sama */
+  private orphans(): string[] {
+    const check = (name: string, objects: (Lcd | Oled)[], parts: Part[]) =>
+      !parts.length ? [] : objects
+        .filter((o) => o.ready && !parts.some((p) => this.driver(p, objects) === o))
+        .map((o) => `Di kode ada ${name} beralamat ${hexByte(o.address)}, tetapi tidak ada modul dengan alamat itu. Atur alamatnya di panel modul.`);
+    return [
+      ...check('LCD', this.lcds, this.parts.filter((p) => p.type === 'lcd' || p.type === 'lcd2004')),
+      ...check('OLED', this.oleds, this.parts.filter((p) => p.type === 'oled')),
+    ];
+  }
+
+  /** pin yang terbaca acak karena tidak ada yang menentukan tegangannya */
+  private floatingHints(): string[] {
+    return [...this.unsure].filter(([, at]) => this.time - at < 1_500_000).map(([pin]) =>
+      `${this.board.pinLabel(this.board.pinName(pin))} mengambang, jadi bacaannya acak. Pakai INPUT_PULLUP atau pasang resistor pull-down ke GND.`);
+  }
+
   /** petunjuk untuk komponen yang sudah dipakai kode tetapi belum bekerja */
   hints(): string[] {
     const ir = this.ir.receive !== null || this.ir.sending;
-    if (!this.lcd.ready && !this.oled.ready && !this.motion.used && !ir) return [];
+    const floating = this.floatingHints();
+    const ready = this.lcds.some((o) => o.ready) || this.oleds.some((o) => o.ready);
+    if (!ready && !this.motion.used && !ir) return floating;
     const sol = this.solution();
     const { sda, scl, pinLabel, pinName } = this.board;
     const sdaName = pinLabel(sda), sclName = pinLabel(scl);
     const out = this.parts.flatMap((p) => {
-      const screen = isScreen(p) && (p.type === 'oled' ? this.oled.ready : this.lcd.ready);
+      const oled = p.type === 'oled' ? this.driver(p, this.oleds) : undefined;
+      const screen = isScreen(p) && (p.type === 'oled' ? oled : this.driver(p, this.lcds))?.ready;
       if (!screen && !(p.type === 'mpu6050' && this.motion.used)) return [];
       const name = p.type === 'oled' ? 'OLED' : p.type === 'mpu6050' ? 'MPU6050' : 'LCD';
       if (!sol.powered.has(p.id)) return [`${name} belum dapat daya: sambungkan VCC ke ${pinLabel('5V')} dan GND ke GND.`];
@@ -190,12 +237,15 @@ export class Machine {
         const missing = [!wire.sda && `SDA ke ${sdaName}`, !wire.scl && `SCL ke ${sclName}`].filter(Boolean).join(' dan ');
         return [`${name} belum ${p.type === 'mpu6050' ? 'terhubung' : 'menerima data'}: sambungkan ${missing}.`];
       }
-      if (p.type === 'oled' && this.time > 1_000_000) {
-        if (this.oled.uncolored) return ['Teks OLED belum tampak: panggil display.setTextColor(SSD1306_WHITE).'];
-        if (this.oled.drew && !this.oled.shown) return ['OLED masih kosong: panggil display.display() setelah menggambar.'];
+      if (p.type === 'mpu6050' && this.mpu.asleepRead)
+        return ['MPU6050 masih tidur, jadi datanya nol: tulis 0 ke register 0x6B di setup().'];
+      if (oled && this.time > 1_000_000) {
+        if (oled.uncolored) return ['Teks OLED belum tampak: panggil display.setTextColor(SSD1306_WHITE).'];
+        if (oled.drew && !oled.shown) return ['OLED masih kosong: panggil display.display() setelah menggambar.'];
       }
       return [];
     });
+    out.push(...this.orphans(), ...floating);
     const unwired = (type: PartType, pin: number) =>
       this.parts.some((p) => p.type === type) && !this.wired(type, pin)
         ? [`${PART_NAME[type]} belum tersambung ke ${pinLabel(pinName(pin))}: cek VCC, GND, dan kaki sinyalnya.`] : [];
@@ -231,31 +281,114 @@ export class Machine {
     return [...this.flash].filter(([, until]) => until > this.time).map(([id]) => id);
   }
 
+  /** modul MPU6050 yang menyala dan tersambung ke bus I2C */
+  private gyroPart(sol: Solution) {
+    return this.parts.find((p) => p.type === 'mpu6050' && sol.powered.has(p.id) && this.i2c(p, sol).ok);
+  }
+
+  /** baca kemiringan terbaru; kecepatan putar dihitung dari perubahannya */
+  private sample(part: Part) {
+    const m = this.motion;
+    const angle = AXES.map((a) => part.props[`angle${a}`] ?? 0);
+    const seconds = Math.max(0.1, (this.time - m.at) / 1e6);
+    m.rate = m.at === -Infinity ? [0, 0, 0] : angle.map((v, k) => (v - m.angle[k]) / seconds);
+    m.angle = angle;
+    m.temperature = part.props.temperature ?? 28;
+    m.at = this.time;
+  }
+
+  /** percepatan (g) pada sumbu X, Y, Z dari kemiringan */
+  private gravity() {
+    const [roll, pitch] = this.motion.angle.map((v) => (v * Math.PI) / 180);
+    return [-Math.sin(pitch), Math.sin(roll) * Math.cos(pitch), Math.cos(roll) * Math.cos(pitch)];
+  }
+
+  /** library MPU6050_light */
   private gyro(method: string): number {
     this.motion.used = true;
-    const sol = this.solution();
-    const part = this.parts.find((p) => p.type === 'mpu6050' && sol.powered.has(p.id) && this.i2c(p, sol).ok);
-    if (method === 'begin') return part ? 0 : 2; // kode galat Wire: tidak ada yang menjawab
-    const m = this.motion;
-    if (method === 'update' && part) {
-      const angle = AXES.map((a) => part.props[`angle${a}`] ?? 0);
-      const seconds = Math.max(0.1, (this.time - m.at) / 1e6);
-      m.rate = m.at === -Infinity ? [0, 0, 0] : angle.map((v, k) => (v - m.angle[k]) / seconds);
-      m.angle = angle;
-      m.temperature = part.props.temperature ?? 28;
-      m.at = this.time;
+    const part = this.gyroPart(this.solution());
+    if (method === 'begin') {
+      if (part) this.mpu.awake = true;
+      return part ? 0 : 2; // kode galat Wire: tidak ada yang menjawab
     }
+    const m = this.motion;
+    if (method === 'update' && part) this.sample(part);
     if (method === 'getTemp') return m.temperature;
     const axis = AXES.indexOf(method.slice(-1) as 'X');
     if (axis < 0) return 0;
     if (method.startsWith('getAngle')) return m.angle[axis];
     if (method.startsWith('getGyro')) return m.rate[axis];
-    if (method.startsWith('getAcc')) {
-      if (m.at === -Infinity) return 0;
-      const [roll, pitch] = m.angle.map((v) => (v * Math.PI) / 180);
-      return [-Math.sin(pitch), Math.sin(roll) * Math.cos(pitch), Math.cos(roll) * Math.cos(pitch)][axis];
+    if (method.startsWith('getAcc')) return m.at === -Infinity ? 0 : this.gravity()[axis];
+    return 0;
+  }
+
+  /** modul yang menjawab di alamat I2C ini */
+  private device(address: number): Part | undefined {
+    const sol = this.solution();
+    return this.parts.find((p) => I2C_ADDRESSES[p.type] && addressOfPart(p) === address && sol.powered.has(p.id) && this.i2c(p, sol).ok);
+  }
+
+  /** register MPU6050 yang dibaca program, mulai 0x3B: percepatan, suhu, lalu gyro (big-endian) */
+  private mpuRegister(at: number, data: number[]) {
+    if (at === 0x75) return 0x68; // WHO_AM_I
+    if (at === 0x6b) return this.mpu.awake ? 0 : 0x40;
+    if (at < 0x3b || at > 0x48) return 0;
+    const word = data[(at - 0x3b) >> 1];
+    return (at - 0x3b) % 2 ? word & 255 : word >> 8;
+  }
+
+  private wire(method: string, args: number[]): number {
+    const bus = this.bus, mpu = this.mpu;
+    switch (method) {
+      case 'beginTransmission': bus.address = args[0] & 127; bus.out = []; return 0;
+      case 'write': if (bus.out.length < 32) bus.out.push(args[0] & 255); return 1;
+      case 'available': return bus.in.length;
+      case 'read': return bus.in.shift() ?? -1;
+      case 'endTransmission': {
+        const part = this.device(bus.address);
+        if (bus.address === 0x68) this.motion.used = true;
+        if (part?.type === 'mpu6050' && bus.out.length) {
+          const [start, ...values] = bus.out;
+          mpu.pointer = start;
+          values.forEach((v, k) => {
+            if (start + k === 0x6b) mpu.awake = !(v & 0x40);
+            if (start + k === 0x1b) mpu.gyroRange = (v >> 3) & 3;
+            if (start + k === 0x1c) mpu.accRange = (v >> 3) & 3;
+          });
+        }
+        bus.out = [];
+        return part ? 0 : 2; // 2 = alamat tidak dijawab
+      }
+      case 'requestFrom': {
+        const address = args[0] & 127;
+        if (address === 0x68) this.motion.used = true;
+        const part = this.device(address);
+        bus.in = [];
+        if (part?.type !== 'mpu6050') return 0;
+        const count = Math.max(0, Math.min(32, args[1]));
+        const reads = mpu.pointer <= 0x48 && mpu.pointer + count > 0x3b;
+        if (reads) {
+          if (mpu.awake) this.sample(part);
+          else mpu.asleepRead = true;
+        }
+        const m = this.motion;
+        const data = !mpu.awake || !reads ? Array<number>(7).fill(0) : [
+          ...this.gravity().map((g) => int16((g * 16384) / (1 << mpu.accRange))),
+          int16((m.temperature - 36.53) * 340),
+          ...m.rate.map((r) => int16((r * 131) / (1 << mpu.gyroRange))),
+        ];
+        bus.in = Array.from({ length: count }, (_, k) => this.mpuRegister(mpu.pointer + k, data));
+        mpu.pointer += count;
+        return count;
+      }
     }
     return 0;
+  }
+
+  /** pin INPUT yang tidak ditentukan apa pun: bacaannya derau */
+  private floating(pin: number) {
+    if (this.pins[pin].mode !== 'INPUT') return false;
+    return this.solution().floats(`ard:${this.board.pinName(pin)}`);
   }
 
   /** lama pulsa keluaran sensor warna TCS3200 yang tersambung ke jaringan `out` */
@@ -326,9 +459,21 @@ export class Machine {
         if (pin.mode === 'OUTPUT') this.update(p, { value, pwm: null, tone: null });
         else this.update(p, { mode: value ? 'INPUT_PULLUP' : 'INPUT' });
       },
-      digitalRead: (p) => (volt(valid(p)) > board.logic / 2 ? 1 : 0),
+      digitalRead: (p) => {
+        const pin = valid(p);
+        if (!this.floating(pin)) return volt(pin) > board.logic / 2 ? 1 : 0;
+        this.unsure.set(pin, this.time);
+        return noise(pin, Math.floor(this.time / 20_000)) & 1;
+      },
       analogRead: (p) => {
-        const v = volt(analogPin(p));
+        const pin = analogPin(p);
+        if (this.floating(pin)) {
+          // pin kosong sengaja dibaca untuk randomSeed(); petunjuk hanya bila sudah ada kabelnya
+          const sol = this.solution(), here = net(sol, pin);
+          if (this.parts.some((part) => part.pins.some((h) => sol.net(h) === here))) this.unsure.set(pin, this.time);
+          return Math.round(((150 + (noise(pin, Math.floor(this.time / 20_000)) % 500)) / 1023) * board.adcMax);
+        }
+        const v = volt(pin);
         return Math.max(0, Math.min(board.adcMax, Math.round((v / board.logic) * board.adcMax)));
       },
       analogWrite: (p, v) => {
@@ -381,9 +526,21 @@ export class Machine {
         this.moveServos();
       },
       servoRead: (h) => ({ angle: this.servos[h].angle, attached: this.servos[h].pin !== null }),
-      lcd: (method, args, text, data) => this.lcd.command(method, args, (method === 'print' ? text.replace(/[\u00df\uffdf]/g, '°') : text), data),
-      oled: (method, args, text, data) => this.oled.command(method, args, text, data, this.time),
-      textBounds: (text, x, y) => this.oled.bounds(text, x, y),
+      lcdCreate: (address, cols, rows) => {
+        if (this.lcds.length >= 4) throw new SketchError('Maksimal 4 LCD', 0);
+        const lcd = new Lcd();
+        lcd.command('config', [address, cols, rows], '');
+        return this.lcds.push(lcd) - 1;
+      },
+      lcd: (screen, method, args, text, data) =>
+        this.lcds[screen].command(method, args, (method === 'print' ? text.replace(/[\u00df\uffdf]/g, '°') : text), data),
+      oledCreate: () => {
+        if (this.oleds.length >= 2) throw new SketchError('Maksimal 2 OLED', 0);
+        return this.oleds.push(new Oled()) - 1;
+      },
+      oled: (screen, method, args, text, data) => this.oleds[screen].command(method, args, text, data, this.time),
+      textBounds: (screen, text, x, y) => this.oleds[screen].bounds(text, x, y),
+      wire: (method, args) => this.wire(method, args),
       irBegin: (role, pin) => {
         this.ir[role] = pin === null ? null : role === 'send' ? output(pin) : valid(pin);
         if (role === 'receive') this.ir.pending = false;

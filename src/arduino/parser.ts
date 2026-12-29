@@ -1,6 +1,6 @@
 import { lex, SketchError, type Token } from './lexer.js';
 
-export type Type = 'void' | 'int' | 'uint' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT' | 'OLED' | 'IRrecv' | 'IRsend' | 'IRResults' | 'MPU';
+export type Type = 'void' | 'int' | 'uint' | 'short' | 'ushort' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT' | 'OLED' | 'IRrecv' | 'IRsend' | 'IRResults' | 'MPU';
 export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT', 'OLED', 'IRrecv', 'IRsend', 'IRResults', 'MPU'];
 
 export type Expr = { line: number; type?: Type } & (
@@ -41,10 +41,10 @@ export interface Program { globals: Stmt[]; funcs: Map<string, Func>; includes: 
 
 const TYPE_WORDS: Record<string, Type> = {
   void: 'void', int: 'int', long: 'long', float: 'float', double: 'float', bool: 'bool', boolean: 'bool', byte: 'byte',
-  char: 'char', String: 'String', short: 'int', word: 'uint', size_t: 'uint',
+  char: 'char', String: 'String', short: 'short', word: 'uint', size_t: 'uint',
   Servo: 'Servo', LiquidCrystal_I2C: 'LCD', DHT: 'DHT', Adafruit_SSD1306: 'OLED',
   IRrecv: 'IRrecv', IRsend: 'IRsend', decode_results: 'IRResults', MPU6050: 'MPU',
-  uint8_t: 'byte', int8_t: 'int', int16_t: 'int', uint16_t: 'uint', int32_t: 'long', uint32_t: 'ulong',
+  uint8_t: 'byte', int8_t: 'int', int16_t: 'short', uint16_t: 'ushort', int32_t: 'long', uint32_t: 'ulong',
 };
 const QUALIFIERS = ['const', 'static', 'volatile', 'unsigned', 'signed'];
 const PRECEDENCE = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='], ['<', '>', '<=', '>='], ['<<', '>>'], ['+', '-'], ['*', '/', '%']];
@@ -82,10 +82,10 @@ export function parse(source: string): Program {
       else if (w === 'const') isConst = true;
       else if (w === 'static') isStatic = true;
       else if (w === 'unsigned') unsigned = true;
-      else if (w in TYPE_WORDS) base = base === 'long' && w === 'int' ? 'long' : TYPE_WORDS[w];
+      else if (w in TYPE_WORDS) base = (base === 'long' || base === 'short') && w === 'int' ? base : TYPE_WORDS[w];
     }
     let type: Type = base ?? 'int';
-    if (unsigned) type = type === 'long' ? 'ulong' : type === 'char' ? 'byte' : 'uint';
+    if (unsigned) type = type === 'long' ? 'ulong' : type === 'char' ? 'byte' : type === 'short' ? 'ushort' : 'uint';
     // "char *teks" diperlakukan sebagai String; penunjuk lain sebagai array
     if (pointer && type === 'char') { type = 'String'; pointer = false; }
     return { type, isConst: isConst && !pointer, isStatic, pointer };

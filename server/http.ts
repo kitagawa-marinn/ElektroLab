@@ -2,7 +2,7 @@
 import type { createApi } from './core.js';
 import type { createLimiter } from './limiter.js';
 
-const MAX_BODY = 100_000;
+const MAX_BODY = 250_000;
 
 /** Batas per alamat IP per 10 menit. Longgar karena satu sekolah bisa memakai satu IP yang sama. */
 export const IP_LIMITS = { createClass: 5, register: 120, loginStudent: 200, loginTeacher: 30, me: 300, submit: 200, roster: 40 };

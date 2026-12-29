@@ -10,7 +10,7 @@ import { type Reading } from './sim/circuit';
 import { boardPins, COLS, describePin } from './sim/board';
 import { BOARDS, type BoardId } from './sim/boards';
 import { exportProject, importProject, MAX_CODE, MAX_PARTS } from './sim/io';
-import { DEFAULT_PROPS, MODULE_PINS, PART_NAME, PIN_COUNT, type LedColor, type Part, type PartProps, type PartType } from './sim/types';
+import { DEFAULT_PROPS, I2C_ADDRESSES, MODULE_PINS, PART_NAME, PIN_COUNT, type LedColor, type Part, type PartProps, type PartType } from './sim/types';
 
 export { PART_NAME };
 
@@ -19,6 +19,14 @@ export const WIRE_COLORS = ['#d6342c', '#1f252b', '#e9a400', '#1f6fd1', '#2b8a3e
 
 interface Workspace { parts: Part[]; code: string; board?: BoardId }
 interface Saved { lessonId: string; work: Record<string, Workspace>; done: string[] }
+
+/** layar kedua diberi alamat I2C lain, supaya isinya bisa berbeda */
+function freeAddress(type: PartType, parts: Part[]): PartProps {
+  const choices = I2C_ADDRESSES[type];
+  if (!choices || choices.length < 2) return {};
+  const used = parts.filter((p) => I2C_ADDRESSES[p.type]?.[0] === choices[0]).map((p) => p.props.address ?? choices[0]);
+  return used.length ? { address: choices.find((a) => !used.includes(a)) ?? choices[0] } : {};
+}
 
 const keyOf = (profile: string) => (profile ? `elektrolab-v1:${profile}` : 'elektrolab-v1');
 function load(profile: string): Saved {
@@ -165,7 +173,7 @@ export const useStore = create<State>((set, get) => {
       if (pins.length < need) return set({ pending: pins, notice: null });
       const props: PartProps =
         tool === 'resistor' ? { ohms } : tool === 'led' ? { ledColor } : tool === 'wire' ? { color: wireColor }
-        : tool === 'capacitor' ? { capacitance } : { ...DEFAULT_PROPS[tool] };
+        : tool === 'capacitor' ? { capacitance } : { ...DEFAULT_PROPS[tool], ...freeAddress(tool, parts) };
       save({ parts: [...parts, { id: newId(), type: tool, pins, props }] });
       set({ pending: [], notice: null });
     },
