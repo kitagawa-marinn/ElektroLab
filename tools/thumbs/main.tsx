@@ -40,6 +40,18 @@ const PARTS: Partial<Record<PartType, { pins: number[]; props?: Part['props']; v
   sound: { pins: [-1, 0, 1] },
   water: { pins: [-1, 0, 1], view: [0.35, 0.55, 1] },
   magnet: { pins: [-1, 0, 1] },
+  gearmotor: { pins: [-2, 2], view: [0.25, 0.55, 1] },
+  l298n: { pins: [-5.5, -4.5, -3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5], view: [0.25, 1.1, 1] },
+  irrecv: { pins: [-1, 0, 1], view: [0.3, 0.6, 1] },
+  irtx: { pins: [-1, 0, 1], view: [0.55, 0.6, 1] },
+  color: { pins: [-3, -2, -1, 0, 1, 2, 3], view: [0.3, 1.1, 1] },
+  mpu6050: { pins: [-1.5, -0.5, 0.5, 1.5], props: { angleX: 8 }, view: [0.3, 1, 1] },
+  lcd2004: { pins: [-1.5, -0.5, 0.5, 1.5], view: [0.2, 0.8, 1] },
+  touch: { pins: [-1, 0, 1], view: [0.3, 0.6, 1] },
+  line: { pins: [-1, 0, 1], props: { detected: true }, view: [0.6, 0.8, 1] },
+  vibration: { pins: [-1, 0, 1], view: [0.3, 0.6, 1] },
+  rain: { pins: [-1, 0, 1], props: { rain: 0.6 }, view: [0.35, 0.9, 1] },
+  joystick: { pins: [-2, -1, 0, 1, 2], view: [0.3, 0.9, 1] },
 };
 
 /** buang tepi kosong supaya tiap komponen mengisi bingkainya sama besar */

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useLayoutEffect, type ReactNode } from 'rea
 import { CanvasTexture, DoubleSide, NearestFilter, SRGBColorSpace, type Group, type Material, type Mesh } from 'three';
 import type { Screen } from '../arduino/display';
 import { MODULE_PINS, type Part, type PartType } from '../sim/types';
-import { drawScreen, screenSize, textKey } from '../ui/drawScreen';
+import { drawScreen, screenSize, textKey, type ScreenKind } from '../ui/drawScreen';
+import { gadget } from './Gadgets';
 import { Label } from './labels';
 import { Blk, Cy, PcbBlk } from './shapes';
 import { useLite } from './quality';
@@ -12,7 +13,8 @@ import { legs, Tube } from './Parts';
 
 type V3 = [number, number, number];
 export const moduleTop = (type: PartType) =>
-  ({ lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6, lm35: 4.6, dht22: 7, ir: 5.5, flame: 6.5, sound: 5.5, water: 10, magnet: 5 } as Partial<Record<PartType, number>>)[type] ?? 4;
+  ({ lcd: 8, oled: 9, ultrasonic: 6, servo: 7, dht: 6, pir: 6, gas: 6, soil: 8, rgb: 5, relay: 6, lm35: 4.6, dht22: 7, ir: 5.5, flame: 6.5, sound: 5.5, water: 10, magnet: 5,
+    lcd2004: 11, l298n: 6, irrecv: 5.2, irtx: 4.6, color: 6, mpu6050: 5.6, touch: 6, line: 6, vibration: 5.8, rain: 8, joystick: 6.6 } as Partial<Record<PartType, number>>)[type] ?? 4;
 
 function Box({ at, size, color, metal = 0 }: { at: V3; size: V3; color: string; metal?: number }) {
   return <Blk at={at} size={size} color={color} metal={metal} rough={metal ? 0.3 : 0.45} />;
@@ -22,7 +24,7 @@ function Cylinder({ at, r, h, color, front = false, metal = 0 }: { at: V3; r: nu
   return <Cy at={at} r={r} h={h} axis={front ? 'z' : 'y'} color={color} metal={metal} rough={0.35} />;
 }
 
-export function Display({ kind, screen, powered, size }: { kind: 'lcd' | 'oled'; screen?: Screen; powered: boolean; size: [number, number] }) {
+export function Display({ kind, screen, powered, size }: { kind: ScreenKind; screen?: Screen; powered: boolean; size: [number, number] }) {
   const { canvas, texture } = useMemo(() => {
     const c = Object.assign(document.createElement('canvas'), screenSize(kind));
     const t = new CanvasTexture(c);
@@ -115,6 +117,32 @@ function ModuleShape({ part, points, mid, powered = false, angle = 90, screen, c
   ));
   const header = <Blk at={[x, 1.3, z]} size={[points.length, 0.5, 0.8]} r={0.05} color="#17191c" rough={0.5} />;
   const back = z - 0.4;
+
+  const Gadget = gadget(part.type);
+  if (Gadget) {
+    return (
+      <>
+        {pins}
+        {header}
+        <Gadget part={part} x={x} z={z} width={points.length} powered={powered} engaged={!!engaged} />
+      </>
+    );
+  }
+  if (part.type === 'lcd2004') {
+    return (
+      <>
+        {pins}
+        {header}
+        <group position={[x, 1.6, back]} rotation={TILT}>
+          <group position={[0, 4.6, 0]}>
+            <PcbBlk at={[0, 0, 0]} size={[17.6, 9.2, 0.5]} color="#1d6b3c" />
+            <Box at={[0, 0, 0.3]} size={[16.2, 7.5, 0.1]} color="#20242a" />
+            <Display kind="lcd2004" screen={screen} powered={powered} size={[15.4, 6.7]} />
+          </group>
+        </group>
+      </>
+    );
+  }
 
   if (part.type === 'pot') return null;
   if (part.type === 'transistor') {

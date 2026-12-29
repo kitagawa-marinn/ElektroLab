@@ -401,3 +401,11 @@ abbr { text-decoration: none; }
 .pbench > * { grid-area: auto; }
 .pbench > .pstage { grid-area: auto; }
 .slider.check { min-width: 0; flex: 0 1 auto; }
+
+/* remote inframerah di panel penerima IR */
+.remote { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; max-width: 220px; padding: 8px; background: #1b1e21; border-radius: 12px; }
+.inspector .remote button { min-height: 32px; padding: 4px; border: 0; border-radius: 8px; background: #eef1f3; color: #14222e; font-weight: 700; }
+.inspector .remote button:disabled { opacity: 0.45; }
+.tray > .inspector .remote { max-width: none; padding: 5px; }
+.inspector .options { flex-wrap: wrap; }
+.options input[type='color'] { width: 34px; height: 26px; padding: 0; border: 0; background: none; }

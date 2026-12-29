@@ -1,7 +1,7 @@
 import { lex, SketchError, type Token } from './lexer.js';
 
-export type Type = 'void' | 'int' | 'uint' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT' | 'OLED';
-export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT', 'OLED'];
+export type Type = 'void' | 'int' | 'uint' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT' | 'OLED' | 'IRrecv' | 'IRsend' | 'IRResults' | 'MPU';
+export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT', 'OLED', 'IRrecv', 'IRsend', 'IRResults', 'MPU'];
 
 export type Expr = { line: number; type?: Type } & (
   | { k: 'num'; v: number }
@@ -43,6 +43,7 @@ const TYPE_WORDS: Record<string, Type> = {
   void: 'void', int: 'int', long: 'long', float: 'float', double: 'float', bool: 'bool', boolean: 'bool', byte: 'byte',
   char: 'char', String: 'String', short: 'int', word: 'uint', size_t: 'uint',
   Servo: 'Servo', LiquidCrystal_I2C: 'LCD', DHT: 'DHT', Adafruit_SSD1306: 'OLED',
+  IRrecv: 'IRrecv', IRsend: 'IRsend', decode_results: 'IRResults', MPU6050: 'MPU',
   uint8_t: 'byte', int8_t: 'int', int16_t: 'int', uint16_t: 'uint', int32_t: 'long', uint32_t: 'ulong',
 };
 const QUALIFIERS = ['const', 'static', 'volatile', 'unsigned', 'signed'];
@@ -113,6 +114,8 @@ export function parse(source: string): Program {
         return { k: 'cast', to: TYPE_WORDS[name], e, extra, line };
       }
       if (eat('.')) name += '.' + ident();
+      // IrReceiver.decodedIRData.command: satu-satunya nama bertingkat tiga
+      if (name === 'IrReceiver.decodedIRData' && eat('.')) name += '.' + ident();
       if (eat('(')) {
         const args: Expr[] = [];
         if (!is(')')) do args.push(expr()); while (eat(','));

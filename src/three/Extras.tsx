@@ -86,6 +86,40 @@ export function MotorBody({ a, b, mid, voltage }: TwoLegs & { voltage: number })
   );
 }
 
+/** Motor TT dengan gearbox kuning dan roda. */
+export function GearMotorBody({ a, b, mid, voltage }: TwoLegs & { voltage: number }) {
+  const wheel = useRef<Group>(null);
+  useFrame((_, dt) => {
+    // gearbox memperlambat putaran, dan di bawah 1,5 V motornya tidak kuat berputar
+    if (wheel.current && Math.abs(voltage) > 1.5) wheel.current.rotation.z -= Math.min(dt, 0.05) * voltage * 1.1;
+  });
+  const [x, , z] = [mid[0], 0, mid[2] - 1.6];
+  return (
+    <>
+      <Tube points={[a, [a[0], 2, a[2]], [x + 2.6, 3.4, z - 0.4]]} radius={0.12} color="#d6342c" />
+      <Tube points={[b, [b[0], 2, b[2]], [x + 2.6, 2.4, z - 0.4]]} radius={0.12} color="#1f252b" />
+      <Blk at={[x - 0.9, 2.9, z]} size={[4.6, 2.5, 2]} r={0.35} color="#f2c200" rough={0.4} />
+      <Cy at={[x + 2.4, 2.9, z]} r={1.05} h={2} axis="x" seg={32} color="#c3c8cc" metal={0.9} rough={0.32} />
+      <Cy at={[x + 3.5, 2.9, z]} r={0.95} h={0.25} axis="x" seg={32} color="#2a2f34" rough={0.5} />
+      <Cy at={[x - 2, 2.9, z + 1.3]} r={0.32} h={0.8} axis="z" seg={16} color="#f4f4f0" rough={0.4} />
+      <group ref={wheel} position={[x - 2, 2.9, z + 2.1]}>
+        <mesh castShadow>
+          <torusGeometry args={[2.1, 0.55, 14, 40]} />
+          <meshStandardMaterial color="#1b1e21" roughness={0.85} />
+        </mesh>
+        <Cy at={[0, 0, 0]} r={1.65} h={0.7} axis="z" seg={36} color="#f2c200" rough={0.4} />
+        {[0, 1, 2].map((i) => (
+          <mesh key={i} position={[0, 0, 0.37]} rotation={[0, 0, (i * Math.PI) / 3]}>
+            <boxGeometry args={[2.9, 0.3, 0.08]} />
+            <meshStandardMaterial color="#a98700" roughness={0.5} />
+          </mesh>
+        ))}
+        <Cy at={[0, 0, 0.45]} r={0.4} h={0.2} axis="z" seg={16} color="#f4f4f0" rough={0.4} />
+      </group>
+    </>
+  );
+}
+
 /** Baterai 9V diletakkan di samping papan supaya tidak menutupi lubang. */
 export function BatteryBody({ a, b, at }: { a: V3; b: V3; at: V3 }) {
   const [x, , z] = at;

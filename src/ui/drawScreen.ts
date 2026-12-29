@@ -2,12 +2,15 @@
 import { OLED_H, OLED_W, type Screen } from '../arduino/display';
 import { glyph } from '../arduino/font5x7';
 
-export const screenSize = (kind: 'lcd' | 'oled') => (kind === 'lcd' ? { width: 512, height: 144 } : { width: 512, height: 256 });
+export type ScreenKind = 'lcd' | 'lcd2004' | 'oled';
+const GRID = { lcd: [16, 2], lcd2004: [20, 4] } as const;
+export const screenSize = (kind: ScreenKind) =>
+  kind === 'oled' ? { width: 512, height: 256 } : { width: GRID[kind][0] * 31 + 16, height: GRID[kind][1] * 66 + 12 };
 /** berubah bila isi layar berubah (piksel OLED dibandingkan lewat array-nya) */
 export const textKey = (s?: Screen) =>
   s && !s.pixels ? `${s.lines.join('\n')}|${s.backlight}|${JSON.stringify(s.cursor)}|${s.glyphs?.join(';')}` : '';
 
-export function drawScreen(canvas: HTMLCanvasElement, kind: 'lcd' | 'oled', screen: Screen | undefined, powered: boolean) {
+export function drawScreen(canvas: HTMLCanvasElement, kind: ScreenKind, screen: Screen | undefined, powered: boolean) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   if (kind === 'oled') {
@@ -25,9 +28,12 @@ export function drawScreen(canvas: HTMLCanvasElement, kind: 'lcd' | 'oled', scre
   const light = !!screen?.backlight;
   ctx.fillStyle = light ? '#2451d6' : powered ? '#1b2c63' : '#17203a';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 16; col++) {
-      const code = screen?.lines[row]?.charCodeAt(col) ?? 32;
+  const [cols, rows] = GRID[kind];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      // baris yang lebih pendek dari layar (atau belum ada) digambar kosong
+      const raw = screen?.lines[row]?.charCodeAt(col) ?? 32;
+      const code = Number.isNaN(raw) ? 32 : raw;
       const x = 8 + col * 31, y = 11 + row * 66;
       ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
       ctx.fillRect(x - 1, y - 1, 27, 58);

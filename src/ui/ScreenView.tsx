@@ -5,7 +5,7 @@ import { drawScreen, screenSize, textKey } from './drawScreen';
 /** Salinan isi layar dalam ukuran besar, supaya teks dan animasinya mudah dibaca. */
 export function ScreenView({ screen, powered = true }: { screen: Screen; powered?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const kind = screen.pixels ? 'oled' : 'lcd';
+  const kind = screen.pixels ? 'oled' : screen.lines.length > 2 ? 'lcd2004' : 'lcd';
   const key = textKey(screen);
   useEffect(() => {
     if (canvas.current) drawScreen(canvas.current, kind, screen, powered);

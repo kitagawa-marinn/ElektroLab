@@ -23,6 +23,8 @@ const VBE = 0.65, R_BASE = 10, BETA = 100, VSAT = 0.1, R_SAT = 2;
 const R_ESR = 10;
 const R_RELAY_IDLE = 5000, R_RELAY_COIL = 70, R_RELAY_IN = 4700;
 const RGB_VF = [2.0, 3.0, 3.0];
+/** L298N: hambatan keluaran dan tegangan yang "hilang" di transistor dalamnya */
+const R_DRIVE = 1, DRIVE_DROP = 1.4;
 
 export interface Reading {
   v: number; i: number; peak: number;
@@ -33,7 +35,7 @@ export interface Reading {
 }
 
 /** modul: kaki daya, beban, tegangan minimum, dan (bila ada) kaki keluaran analog/digital */
-const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number; min: number; out?: number }>> = {
+const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number; min: number; out?: number | number[]; max?: number }>> = {
   servo: { vcc: 1, gnd: 2, load: 500, min: 4.4 },
   lcd: { vcc: 1, gnd: 0, load: 250, min: 4.4 },
   oled: { vcc: 1, gnd: 0, load: 250, min: 3 },
@@ -50,11 +52,22 @@ const MODULES: Partial<Record<PartType, { vcc: number; gnd: number; load: number
   water: { vcc: 1, gnd: 2, load: 1000, min: 3, out: 0 },
   magnet: { vcc: 0, gnd: 1, load: 500, min: 3, out: 2 },
   relay: { vcc: 0, gnd: 1, load: R_RELAY_IDLE, min: 4.4 },
+  l298n: { vcc: 6, gnd: 7, load: 1000, min: 4.4, max: 12.6 },
+  irrecv: { vcc: 1, gnd: 2, load: 5000, min: 3, out: 0 },
+  irtx: { vcc: 1, gnd: 2, load: 1000, min: 3 },
+  color: { vcc: 0, gnd: 1, load: 330, min: 3 },
+  mpu6050: { vcc: 0, gnd: 1, load: 1300, min: 3 },
+  lcd2004: { vcc: 1, gnd: 0, load: 200, min: 4.4 },
+  touch: { vcc: 0, gnd: 1, load: 2000, min: 3, out: 2 },
+  line: { vcc: 0, gnd: 1, load: 330, min: 3, out: 2 },
+  vibration: { vcc: 0, gnd: 1, load: 1000, min: 3, out: 2 },
+  rain: { vcc: 0, gnd: 1, load: 1000, min: 3, out: 2 },
+  joystick: { vcc: 1, gnd: 0, load: 5000, min: 3, out: [2, 3] },
 };
 const R_OUT = 200;
 
-/** tegangan keluaran sensor */
-function outputVolts(part: Part, supply: number): number {
+/** tegangan keluaran sensor; `k`: keluaran ke berapa (joystick punya dua) */
+function outputVolts(part: Part, supply: number, k: number): number {
   switch (part.type) {
     case 'pir': return part.props.motion ? Math.min(supply, 3.3) : 0; // keluaran PIR asli 3,3 V
     case 'gas': return (0.05 + (part.props.gas ?? 0.2) * 0.9) * supply;
@@ -64,6 +77,10 @@ function outputVolts(part: Part, supply: number): number {
     case 'water': return (part.props.level ?? 0) * 0.7 * supply;
     // keluaran modul ini aktif LOW: 0 V saat mendeteksi sesuatu
     case 'ir': case 'flame': case 'magnet': return part.props.detected ? 0 : supply;
+    case 'touch': case 'line': case 'vibration': return part.props.detected ? supply : 0;
+    case 'rain': return (1 - (part.props.rain ?? 0) * 0.8) * supply;
+    case 'joystick': return ((k ? part.props.y : part.props.x) ?? 0.5) * supply;
+    case 'irrecv': return supply; // diam di HIGH; data dibaca lewat library IRremote
     default: return 0; // ECHO ultrasonik dibaca lewat pulseIn()
   }
 }
@@ -162,7 +179,8 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
   const junctions: Junction[] = [];
   const transistors: Transistor[] = [];
   const relays: { part: Part; vcc: number; gnd: number; input: number; com: number; no: number; nc: number }[] = [];
-  const modules: { part: Part; vcc: number; gnd: number; out: number | null; spec: NonNullable<(typeof MODULES)[PartType]> }[] = [];
+  const modules: { part: Part; vcc: number; gnd: number; outs: number[]; spec: NonNullable<(typeof MODULES)[PartType]> }[] = [];
+  const drivers: { part: Part; vcc: number; gnd: number; enable: number[]; inputs: number[]; outs: number[]; wired: boolean[] }[] = [];
   const batteries: { part: Part; branch: Branch }[] = [];
   for (const part of parts) {
     if (part.type === 'wire') continue;
@@ -170,7 +188,16 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     const spec = MODULES[part.type];
     if (spec) {
       fixed.push({ a: n[spec.vcc], b: n[spec.gnd], g: 1 / spec.load, j: 0 });
-      modules.push({ part, vcc: n[spec.vcc], gnd: n[spec.gnd], out: spec.out === undefined ? null : n[spec.out], spec });
+      modules.push({ part, vcc: n[spec.vcc], gnd: n[spec.gnd], outs: [spec.out ?? []].flat().map((k) => n[k]), spec });
+      if (part.type === 'joystick' && part.props.detected) fixed.push({ a: n[4], b: n[0], g: 0.1, j: 0 }); // tombol menarik SW ke GND
+      if (part.type === 'l298n') {
+        // tanpa kabel di ENA/ENB, jumper bawaan modul membuatnya selalu aktif
+        const wired = [0, 5].map((k) => {
+          const root = find(stripKey(part.pins[k]));
+          return parts.some((q) => q.pins.some((h) => !(q === part && h === part.pins[k]) && find(stripKey(h)) === root));
+        });
+        drivers.push({ part, vcc: n[6], gnd: n[7], enable: [n[0], n[5]], inputs: n.slice(1, 5), outs: n.slice(8, 12), wired });
+      }
       if (part.type === 'relay') {
         relays.push({ part, vcc: n[0], gnd: n[1], input: n[2], com: n[3], no: n[4], nc: n[5] });
         fixed.push({ a: n[2], b: n[1], g: 1 / R_RELAY_IN, j: 0 });
@@ -186,7 +213,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     switch (part.type) {
       case 'resistor': push(n[0], n[1], part.props.ohms ?? 220); break;
       case 'buzzer': push(n[0], n[1], R_BUZZER); break;
-      case 'motor': push(n[0], n[1], R_MOTOR); break;
+      case 'motor': case 'gearmotor': push(n[0], n[1], R_MOTOR); break;
       case 'ldr': push(n[0], n[1], ldrOhms(part.props.light ?? 0.7)); break;
       case 'button': if (part.props.pressed) push(n[0], n[1], 0.1); break;
       case 'switch': fixed.push({ a: n[1], b: n[part.props.on ? 2 : 0], g: 10, j: 0 }); break;
@@ -229,6 +256,10 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     floating.set(find(key), duty * board.logic);
   }
 
+  // input L298N dari pin Arduino hanya terbaca bila GND modul satu dengan GND Arduino
+  const pinSet = new Set(pinNodes.map((p) => p.n));
+  const noCommonGround = drivers.filter((d) => d.gnd !== -1 && [...d.inputs, ...d.enable].some((n) => pinSet.has(n)));
+
   // 3. irisan waktu PWM: tiap irisan diselesaikan sendiri lalu dirata-rata
   const cuts = new Set([0, 1]);
   for (const p of pins) if (p.mode === 'OUTPUT' && p.pwm !== null) cuts.add(p.pwm);
@@ -264,10 +295,12 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     const on = junctions.map(() => false);
     const collector: Collector[] = transistors.map(() => 'jenuh');
     const relayOn = relays.map(() => false);
+    /** keadaan tiap keluaran L298N: tinggi, rendah, atau lepas */
+    const drive = drivers.map(() => ['', '', '', '']);
     let V: number[] = [];
     const supplyV = modules.map(() => 0); // tegangan daya modul (0 = mati)
     const vAt = (i: number) => (i < 0 ? 0 : V[i] ?? 0);
-    const rounds = 40 + 4 * (junctions.length + transistors.length + relays.length);
+    const rounds = 40 + 4 * (junctions.length + transistors.length + relays.length + 4 * drivers.length);
     for (let iter = 0; iter < rounds; iter++) {
       const size = index.size;
       const A = Array.from({ length: size }, (_, r) => {
@@ -302,8 +335,14 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
         stamp({ a: r.com, b: relayOn[k] ? r.no : r.nc, g: 10, j: 0 });
       });
       modules.forEach((m, k) => {
-        if (supplyV[k] && m.out !== null)
-          stamp({ a: m.out, b: m.gnd, g: 1 / R_OUT, j: -outputVolts(m.part, supplyV[k]) / R_OUT });
+        if (supplyV[k])
+          m.outs.forEach((out, n) => stamp({ a: out, b: m.gnd, g: 1 / R_OUT, j: -outputVolts(m.part, supplyV[k], n) / R_OUT }));
+      });
+      drivers.forEach((d, k) => {
+        d.outs.forEach((out, n) => {
+          if (drive[k][n] === 'H') stamp({ a: d.vcc, b: out, g: 1 / R_DRIVE, j: -DRIVE_DROP / R_DRIVE });
+          if (drive[k][n] === 'L') stamp({ a: out, b: d.gnd, g: 1 / R_DRIVE, j: 0 });
+        });
       });
       V = gauss(A, rhs);
       let changed = false;
@@ -315,6 +354,16 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       relays.forEach((r, k) => {
         const active = vAt(r.vcc) - vAt(r.gnd) >= 4.4 && vAt(r.input) - vAt(r.gnd) > 2;
         if (active !== relayOn[k]) { relayOn[k] = active; changed = true; }
+      });
+      drivers.forEach((d, k) => {
+        const high = (n: number) => !noCommonGround.includes(d) && vAt(n) - vAt(d.gnd) > 2;
+        const powered = vAt(d.vcc) - vAt(d.gnd) >= 4.4;
+        d.inputs.forEach((input, n) => {
+          const channel = n >> 1;
+          const enabled = powered && (!d.wired[channel] || high(d.enable[channel]));
+          const state = !enabled ? '' : high(input) ? 'H' : 'L';
+          if (state !== drive[k][n]) { drive[k][n] = state; changed = true; }
+        });
       });
       // ubah satu sambungan yang paling "salah" lalu hitung ulang
       let worst = -1, worstErr = 1e-6;
@@ -370,7 +419,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       readings.set(m.part.id, { v, i: v / m.spec.load });
       if (supplyV[k]) powered.add(m.part.id);
       if (v < -3) reversed.add(m.part.type);
-      if (v > 5.6) overvolt.set(m.part.type, v);
+      if (v > (m.spec.max ?? 5.6)) overvolt.set(m.part.type, v);
     });
     relays.forEach((r, k) => { if (relayOn[k]) engaged.add(r.part.id); });
     supplies.forEach((sup, k) => {
@@ -421,8 +470,9 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
   for (const [pin, v] of pinV)
     warnings.push(`Pin ${pinText(pin)} menerima ${volts(v)} V, padahal batasnya ${volts(board.logic)} V. Di alat asli pin bisa rusak.`);
   for (const [type, v] of overvolt)
-    warnings.push(`${PART_NAME[type]} mendapat ${volts(v)} V, melebihi 5 V. Di alat asli bisa rusak.`);
+    warnings.push(`${PART_NAME[type]} mendapat ${volts(v)} V, melebihi ${type === 'l298n' ? 12 : 5} V. Di alat asli bisa rusak.`);
   for (const type of reversed) warnings.push(`${PART_NAME[type]} terpasang terbalik: VCC dan GND tertukar.`);
+  if (noCommonGround.length) warnings.push('Sambungkan GND L298N ke GND Arduino. Tanpa itu perintah IN dan EN tidak terbaca.');
   if (capacitorReversed) warnings.push('Kapasitor terpasang terbalik: kaki + harus di sisi tegangan yang lebih tinggi.');
 
   const volt = (id: string) => {

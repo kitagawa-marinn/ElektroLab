@@ -9,7 +9,8 @@ const out = new URL('../../src/ui/thumbs/', import.meta.url);
 mkdirSync(out, { recursive: true });
 
 const ids = ['wire', 'resistor', 'led', 'rgb', 'button', 'switch', 'pot', 'buzzer', 'ldr', 'capacitor', 'diode', 'transistor',
-  'battery', 'motor', 'relay', 'servo', 'lcd', 'oled', 'ultrasonic', 'dht', 'pir', 'gas', 'soil', 'lm35', 'dht22', 'ir', 'flame', 'sound', 'water', 'magnet', 'uno', 'nano', 'mega', 'leonardo', 'attiny85', 'd1mini', 'bluepill', 'esp32', 'esp32c3', 'nodemcu', 'pico', 'breadboard'];
+  'battery', 'motor', 'relay', 'servo', 'lcd', 'oled', 'ultrasonic', 'dht', 'pir', 'gas', 'soil', 'lm35', 'dht22', 'ir', 'flame', 'sound', 'water', 'magnet',
+  'gearmotor', 'l298n', 'irrecv', 'irtx', 'color', 'mpu6050', 'lcd2004', 'touch', 'line', 'vibration', 'rain', 'joystick', 'uno', 'nano', 'mega', 'leonardo', 'attiny85', 'd1mini', 'bluepill', 'esp32', 'esp32c3', 'nodemcu', 'pico', 'breadboard'];
 const only = process.argv.slice(2);
 
 const server = await createServer({ logLevel: 'error' });

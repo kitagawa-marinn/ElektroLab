@@ -141,8 +141,45 @@ const ITEMS: Item[] = [
   { id: 'magnet', name: 'Magnet Hall', use: 'Mendeteksi magnet, misalnya untuk alarm pintu.',
     facts: [['Kaki', 'VCC, GND, DO'], ['Keluaran', 'LOW saat magnet dekat'], ['Kode', 'digitalRead()']],
     tip: 'Tempel magnet di daun pintu dan sensor di kusennya.', part: { type: 'magnet', pins: [-1, 0, 1] } },
+  { id: 'gearmotor', name: 'Motor gearbox', use: 'Motor DC dengan roda gigi: lebih pelan tetapi tenaganya besar, cocok untuk roda robot.',
+    facts: [['Tegangan', '3–6 V'], ['Arah', 'berbalik bila kabelnya ditukar'], ['Kendali', 'lewat driver seperti L298N']],
+    tip: 'Jangan sambungkan langsung ke pin Arduino. Pakai driver motor dan baterai.', part: { type: 'gearmotor', pins: [-2, 2] } },
+  { id: 'l298n', name: 'Driver motor L298N', use: 'Mengatur arah dan kecepatan dua motor DC dengan sinyal kecil dari Arduino.',
+    facts: [['Daya motor', '5–12 V di VCC'], ['Arah', 'IN1 dan IN2 untuk motor kiri, IN3 dan IN4 untuk kanan'], ['Kecepatan', 'analogWrite() ke ENA dan ENB'], ['Keluaran', 'sekitar 1,4 V lebih rendah dari VCC']],
+    tip: 'GND baterai, GND driver, dan GND Arduino harus tersambung jadi satu.', part: { type: 'l298n', pins: [-5.5, -4.5, -3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5] } },
+  { id: 'irrecv', name: 'Penerima IR', use: 'Menangkap sinyal remote inframerah.',
+    facts: [['Kaki', 'OUT, VCC, GND'], ['Kode', 'IRremote.hpp: IrReceiver.decode()'], ['Protokol di simulator', 'NEC, remote 21 tombol']],
+    tip: 'Setelah membaca kode, panggil IrReceiver.resume() supaya tombol berikutnya diterima.', part: { type: 'irrecv', pins: [-1, 0, 1] } },
+  { id: 'irtx', name: 'Pemancar IR', use: 'Mengirim sinyal inframerah seperti remote TV.',
+    facts: [['Kaki', 'SIG, VCC, GND'], ['Kode', 'IrSender.begin(3); IrSender.sendNEC()'], ['Cahaya', 'tidak terlihat mata']],
+    tip: 'Kamera HP sering bisa melihat kedipan pemancar inframerah asli.', part: { type: 'irtx', pins: [-1, 0, 1] } },
+  { id: 'color', name: 'Sensor warna TCS3200', use: 'Membedakan warna benda lewat saringan merah, hijau, dan biru.',
+    facts: [['Kaki', 'VCC, GND, S0–S3, OUT'], ['Keluaran', 'gelombang kotak; pulsa makin pendek bila warnanya makin kuat'], ['S2 dan S3', 'LL merah, HH hijau, LH biru']],
+    tip: 'Nilai tiap warna berbeda antar alat. Kalibrasi dulu dengan kertas putih dan hitam.', part: { type: 'color', pins: [-3, -2, -1, 0, 1, 2, 3] } },
+  { id: 'mpu6050', name: 'Gyroscope MPU6050', use: 'Mengukur kemiringan, percepatan, dan kecepatan putar.',
+    facts: [['Kaki', 'VCC, GND, SCL, SDA'], ['Arduino Uno', 'SDA di A4, SCL di A5'], ['Kode', 'MPU6050_light.h: update(), getAngleX()']],
+    tip: 'Letakkan diam dan rata saat calcOffsets(). Pembacaan register langsung lewat Wire belum disimulasikan.', part: { type: 'mpu6050', pins: [-1.5, -0.5, 0.5, 1.5] } },
+  { id: 'lcd2004', name: 'LCD 20x4 I2C', use: 'Layar empat baris, masing-masing 20 karakter.',
+    facts: [['Kaki', 'GND, VCC, SDA, SCL'], ['Kode', 'LiquidCrystal_I2C lcd(0x27, 20, 4)'], ['Baris', 'setCursor(kolom, 0 sampai 3)']],
+    tip: 'Teks yang melewati ujung baris 1 berlanjut ke baris 3, bukan baris 2. Atur posisi dengan setCursor().', part: { type: 'lcd2004', pins: [-1.5, -0.5, 0.5, 1.5] } },
+  { id: 'touch', name: 'Sensor sentuh', use: 'Tombol tanpa ditekan: cukup disentuh jari.',
+    facts: [['Kaki', 'VCC, GND, SIG'], ['Keluaran', 'HIGH saat disentuh'], ['Kode', 'digitalRead()']],
+    tip: 'Bisa dipakai menggantikan tombol, tanpa resistor pull-up.', part: { type: 'touch', pins: [-1, 0, 1] } },
+  { id: 'line', name: 'Sensor garis', use: 'Membedakan garis hitam dan lantai putih untuk robot line follower.',
+    facts: [['Kaki', 'VCC, GND, DO'], ['Keluaran', 'HIGH di atas hitam'], ['Jarak', 'beberapa milimeter dari lantai']],
+    tip: 'Modul asli punya trimpot, dan sebagian keluarannya terbalik. Cek dulu lewat Serial Monitor.', part: { type: 'line', pins: [-1, 0, 1] } },
+  { id: 'vibration', name: 'Sensor getar', use: 'Mendeteksi guncangan, misalnya untuk alarm gempa sederhana.',
+    facts: [['Kaki', 'VCC, GND, DO'], ['Keluaran', 'HIGH saat bergetar'], ['Kode', 'digitalRead()']],
+    tip: 'Getaran asli sangat singkat. Simpan kejadiannya di variabel supaya tidak terlewat.', part: { type: 'vibration', pins: [-1, 0, 1] } },
+  { id: 'rain', name: 'Sensor hujan', use: 'Mendeteksi tetes air di permukaan papan.',
+    facts: [['Kaki', 'VCC, GND, AO'], ['Kering', 'nilai analog tinggi'], ['Basah', 'nilai analog rendah']],
+    tip: 'Papan sensornya cepat berkarat bila terus diberi daya.', part: { type: 'rain', pins: [-1, 0, 1] } },
+  { id: 'joystick', name: 'Joystick', use: 'Tuas dua arah dengan tombol, untuk mengendalikan robot atau permainan.',
+    facts: [['Kaki', 'GND, VCC, VRx, VRy, SW'], ['Tengah', 'analogRead sekitar 512'], ['SW', 'LOW saat ditekan, pakai INPUT_PULLUP']],
+    tip: 'Posisi tengah joystick asli tidak selalu pas 512. Beri rentang toleransi di kode.', part: { type: 'joystick', pins: [-2, -1, 0, 1, 2] } },
 ];
 
+const LCD_DEMO = { lines: ['Halo, ElektroLab!', 'Suhu    : 28.0 C', 'Lembap  : 65 %', 'Status  : Aman'], backlight: true };
 const OLED_DEMO = (() => {
   const oled = new Oled();
   const run = (method: string, args: number[] = [], text = '') => oled.command(method, args, text, undefined, 0);
@@ -193,7 +230,9 @@ export function Catalog() {
   const view = boardId ? { pos: [0, 30, 26], min: 10, y: 0, far: wide > 30 ? 1.3 : wide < 18 ? 0.75 : 1 }
     : id === 'battery' ? { pos: [10, 13, 20], min: 10, y: 3 } : id === 'relay' || id === 'motor' || id === 'capacitor' || id === 'rgb' ? { pos: [7, 9, 13], min: 6, y: 1.8 } : id === 'breadboard' ? { pos: [0, 32, 28], min: 12, y: 0 }
     : id === 'lcd' ? { pos: [8, 12, 27], min: 10, y: 3 } : id === 'oled' ? { pos: [6, 11, 21], min: 8, y: 3.5 } : id === 'ultrasonic' || id === 'servo' ? { pos: [9, 11, 16], min: 8, y: 1.5 }
-    : ['dht', 'pir', 'gas', 'soil', 'dht22', 'ir', 'flame', 'sound', 'water', 'magnet'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
+    : id === 'lcd2004' ? { pos: [9, 15, 32], min: 12, y: 5 } : id === 'l298n' ? { pos: [8, 17, 17], min: 10, y: 1.5 } : id === 'gearmotor' ? { pos: [7, 9, 17], min: 8, y: 2.5 }
+    : id === 'joystick' || id === 'color' || id === 'rain' ? { pos: [9, 14, 15], min: 9, y: 2.5 }
+    : ['dht', 'pir', 'gas', 'soil', 'dht22', 'ir', 'flame', 'sound', 'water', 'magnet', 'irrecv', 'irtx', 'mpu6050', 'touch', 'line', 'vibration'].includes(id) ? { pos: [8, 9, 14], min: 7, y: 2 } : { pos: [6, 7, 10], min: 5, y: 0.8 };
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
     <main className="catalog">
@@ -219,8 +258,8 @@ export function Catalog() {
               part={{ id: 'demo', type: item.part.type, pins: [], props: item.part.props ?? {} }}
               positions={item.part.pins.map((x, i) => [x, id === 'led' && i === 0 ? -2 : -1, 0])}
               current={id === 'led' ? 0.006 : 0} channels={id === 'rgb' ? [0.006, 0, 0.006] : undefined}
-              voltage={id === 'motor' ? 5 : 0}
-              powered screen={id === 'oled' ? OLED_DEMO : { lines: ['Halo, ElektroLab', 'Suhu: 28.0 C'], backlight: true }}
+              voltage={id === 'motor' || id === 'gearmotor' ? 5 : 0}
+              powered screen={id === 'oled' ? OLED_DEMO : id === 'lcd2004' ? LCD_DEMO : { lines: ['Halo, ElektroLab', 'Suhu: 28.0 C'], backlight: true }}
             />
           )}
           <OrbitControls autoRotate={!calm} autoRotateSpeed={1.2} target={[0, view.y, 0]} minDistance={view.min} maxDistance={80} />

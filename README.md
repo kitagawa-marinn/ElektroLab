@@ -9,7 +9,8 @@ tulis sketch, lalu lihat hasilnya. Simulasi berjalan di browser; akun kelas mema
 - Komponen: kabel, resistor, LED, LED RGB, tombol, sakelar geser, potensiometer, buzzer, LDR, kapasitor,
   dioda, transistor NPN, baterai 9V, motor DC, modul relay, servo, LCD 16x2 I2C, ultrasonik HC-SR04,
   DHT11, DHT22, LM35, PIR, gas MQ-2, kelembapan tanah, halangan inframerah, api, suara, level air,
-  dan magnet Hall.
+  magnet Hall, motor gearbox, driver motor L298N, penerima dan pemancar IR, sensor warna TCS3200,
+  gyroscope MPU6050, LCD 20x4 I2C, sensor sentuh, garis, getar, hujan, dan joystick.
 - 16 misi dengan penilaian otomatis dan meja bebas.
 - Ekspor dan impor rangkaian beserta kodenya sebagai file JSON.
 - Akun siswa (kode kelas, nama, PIN) dan rekap nilai untuk guru, bisa diunduh sebagai CSV.
@@ -67,7 +68,7 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 
 - Bahasa Arduino yang didukung: variabel, array 1 dimensi, `#define`, fungsi, `if`, `for`, `while`, `do`,
   `switch`, `String` dasar, `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`,
-  `LiquidCrystal_I2C`, dan `DHT`. Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
+  `LiquidCrystal_I2C`, `DHT`, `IRremote`, dan `MPU6050_light`. Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
 - Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Belum ada induktor, PNP, atau MOSFET.
 - Transistor dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
   sehingga lonjakan tegangan saat dimatikan tidak disimulasikan.
@@ -75,9 +76,13 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 - ESP32, ESP8266, STM32, dan Pico: WiFi, Bluetooth, DAC, sensor sentuh, `ledc`, dan PIO belum didukung.
 - Modul disederhanakan: sensor gas, tanah, suara, dan level air hanya keluaran analog (suara dianggap
   tingkat yang tetap, bukan gelombang); sensor halangan, api, dan magnet hanya keluaran digital (LOW saat
-  mendeteksi); LCD selalu 16x2 di pin I2C
+  mendeteksi); LCD dan MPU6050 di pin I2C
   bawaan board (SDA/SCL): Uno dan Nano A4/A5, Mega 20/21, ESP32 GPIO21/22, ESP32-C3 GPIO8/9,
   NodeMCU dan D1 Mini D2/D1, Pico GP4/GP5, Leonardo 2/3, ATtiny85 P0/P2, Blue Pill PB7/PB6.
+- Inframerah hanya protokol NEC: tombol remote muncul di panel penerima IR, dan pemancar selalu sampai
+  ke penerima. MPU6050 hanya lewat library `MPU6050_light` (bukan register `Wire` langsung). L298N
+  menurunkan tegangan sekitar 1,4 V dan butuh GND bersama. Nilai `pulseIn` sensor warna hanya model,
+  alat asli harus dikalibrasi.
 - Pin `INPUT` yang tidak tersambung selalu terbaca `LOW` (di papan asli nilainya acak).
 - Tombol disederhanakan menjadi 2 kaki. Timing hanya perkiraan, tidak setara chip asli.
 - Rekap guru menunjukkan rangkaian yang lulus uji, bukan bukti bahwa siswa mengerjakannya sendiri.

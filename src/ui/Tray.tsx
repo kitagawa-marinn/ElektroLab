@@ -13,10 +13,11 @@ const SHELVES: { title: string; items: Item[] }[] = [
   { title: 'Dasar', items: [
     ['resistor', 'Resistor', 'hambatan ohm'], ['led', 'LED', 'lampu cahaya'], ['rgb', 'LED RGB', 'lampu warna'],
     ['button', 'Tombol', 'push button tekan'], ['switch', 'Sakelar', 'saklar switch geser'], ['pot', 'Potensio', 'potensiometer putar volume'],
+    ['joystick', 'Joystick', 'tuas analog game kendali ky-023'],
   ] },
   { title: 'Elektronika', items: [
     ['capacitor', 'Kapasitor', 'kondensator farad'], ['diode', 'Dioda', 'penyearah satu arah'], ['transistor', 'Transistor', 'npn penguat'],
-    ['relay', 'Relay', 'relai listrik'], ['battery', 'Baterai 9V', 'sumber daya'],
+    ['relay', 'Relay', 'relai listrik'], ['l298n', 'Driver L298N', 'motor driver robot h-bridge'], ['battery', 'Baterai 9V', 'sumber daya'],
   ] },
   { title: 'Sensor', items: [
     ['ldr', 'LDR', 'cahaya gelap terang'], ['ultrasonic', 'Ultrasonik', 'jarak hc-sr04 parkir'], ['dht', 'Suhu', 'dht11 temperatur kelembapan udara'],
@@ -25,10 +26,13 @@ const SHELVES: { title: string; items: Item[] }[] = [
     ['ir', 'Halangan', 'inframerah infrared obstacle robot benda'], ['flame', 'Api', 'flame kebakaran'],
     ['sound', 'Suara', 'mikrofon tepuk bunyi ky-038'], ['water', 'Level air', 'hujan banjir tandon ketinggian'],
     ['magnet', 'Magnet', 'hall reed pintu jendela'],
+    ['irrecv', 'Penerima IR', 'ir receiver remote inframerah tsop vs1838'], ['color', 'Warna', 'sensor warna color tcs3200'],
+    ['mpu6050', 'Gyroscope', 'mpu6050 akselerometer kemiringan sudut'], ['line', 'Garis', 'line follower tcrt5000 robot'],
+    ['touch', 'Sentuh', 'touch ttp223 kapasitif'], ['vibration', 'Getar', 'vibration sw-420 gempa guncangan'], ['rain', 'Hujan', 'rain tetes air cuaca'],
   ] },
   { title: 'Keluaran', items: [
-    ['buzzer', 'Buzzer', 'bunyi suara alarm'], ['motor', 'Motor DC', 'kipas dinamo putar roda'], ['servo', 'Servo', 'palang sudut motor'],
-    ['lcd', 'LCD', 'layar teks 16x2'], ['oled', 'OLED', 'layar gambar animasi'],
+    ['buzzer', 'Buzzer', 'bunyi suara alarm'], ['motor', 'Motor DC', 'kipas dinamo putar roda'], ['gearmotor', 'Gearbox', 'motor gearbox tt dc roda robot mobil'], ['irtx', 'Pemancar IR', 'ir transmitter remote inframerah'], ['servo', 'Servo', 'palang sudut motor'],
+    ['lcd', 'LCD 16x2', 'layar teks i2c'], ['lcd2004', 'LCD 20x4', 'layar teks i2c 2004'], ['oled', 'OLED', 'layar gambar animasi'],
   ] },
 ];
 const FILTERS = ['Semua', ...SHELVES.map((s) => s.title)];

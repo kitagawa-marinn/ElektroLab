@@ -91,6 +91,8 @@ interface State extends Saved {
   clickPart(id: string): void;
   select(id: string | null): void;
   patchPart(id: string, props: PartProps): void;
+  /** tombol remote IR ditekan saat simulasi berjalan */
+  pressRemote(id: string, command: number): void;
   removePart(id: string): void;
   releaseButtons(): void;
   setCode(code: string): void;
@@ -185,6 +187,10 @@ export const useStore = create<State>((set, get) => {
       machine?.burned.delete(id);
       set({ selected: null });
     },
+    pressRemote: (id, command) => {
+      machine?.remote(id, command);
+      sincePublish = PUBLISH_MS;
+    },
     releaseButtons: () => {
       for (const p of work().parts) if (p.type === 'button' && p.props.pressed) get().patchPart(p.id, { pressed: false });
     },
@@ -229,7 +235,7 @@ export const useStore = create<State>((set, get) => {
       const builtin = machine.pins[machine.board.ledBuiltin];
       const next = mergeLive(get().live, {
           readings: sol.parts, volt: sol.volt, warnings: [...sol.warnings, ...machine.hints()], burned: new Set(machine.burned),
-          powered: sol.powered, engaged: sol.engaged, angles: new Map(machine.angles), screens: machine.screens(),
+          powered: sol.powered, engaged: new Set([...sol.engaged, ...machine.flashing()]), angles: new Map(machine.angles), screens: machine.screens(),
           serial: machine.serial, led13: builtin.mode !== 'OUTPUT' ? 0 : machine.board.ledActiveLow ? 1 - (builtin.pwm ?? builtin.value) : builtin.pwm ?? builtin.value, seconds: Math.floor(machine.time / 1e6),
       }, get().hover);
       if (next) set({ live: next });

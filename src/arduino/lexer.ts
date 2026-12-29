@@ -57,7 +57,7 @@ function scan(src: string, firstLine: number): Token[] {
 }
 
 const MAX_EXPANDED = 40_000;
-export const LIBRARIES = ['Arduino.h', 'Wire.h', 'SPI.h', 'Servo.h', 'ESP32Servo.h', 'LiquidCrystal_I2C.h', 'DHT.h', 'Adafruit_GFX.h', 'Adafruit_SSD1306.h'];
+export const LIBRARIES = ['Arduino.h', 'Wire.h', 'SPI.h', 'Servo.h', 'ESP32Servo.h', 'LiquidCrystal_I2C.h', 'DHT.h', 'Adafruit_GFX.h', 'Adafruit_SSD1306.h', 'IRremote.h', 'IRremote.hpp', 'MPU6050_light.h'];
 
 /** Tokenisasi + #define sederhana (tanpa argumen). `includes` diisi library yang dipakai. */
 export function lex(source: string, includes: Set<string> = new Set()): Token[] {

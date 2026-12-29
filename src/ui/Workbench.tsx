@@ -1,4 +1,5 @@
 // Bilah alat, inspektur ("multimeter"), dan pesan di atas meja 3D.
+import { REMOTE_KEYS } from '../arduino/ir';
 import { describePin } from '../sim/board';
 import { R_BUZZER, R_MOTOR, type Reading } from '../sim/circuit';
 import { ldrOhms, type LedColor, type Part } from '../sim/types';
@@ -14,10 +15,24 @@ import { ScreenView } from './ScreenView';
 
 const moduleHelp = (type: PartType): [string] => [`Klik lubang paling kiri. Kaki: ${MODULE_PINS[type]!.join(', ')}.`];
 
-/** kotak centang untuk sensor yang hanya tahu "ada" atau "tidak ada" */
-const DETECT: Partial<Record<PartType, string>> = {
-  ir: 'Ada benda di depan sensor', flame: 'Ada api di dekat sensor', magnet: 'Magnet didekatkan ke sensor',
+const INVERTED = 'Keluarannya terbalik: LOW saat mendeteksi, HIGH saat tidak.';
+/** kotak centang untuk sensor yang hanya tahu "ada" atau "tidak ada": [tulisan, catatan] */
+const DETECT: Partial<Record<PartType, [string, string?]>> = {
+  ir: ['Ada benda di depan sensor', INVERTED], flame: ['Ada api di dekat sensor', INVERTED], magnet: ['Magnet didekatkan ke sensor', INVERTED],
+  touch: ['Sensor disentuh jari', 'HIGH saat disentuh.'], line: ['Sensor di atas garis hitam', 'HIGH di atas hitam, LOW di atas putih.'],
+  vibration: ['Sensor diguncang', 'HIGH saat ada getaran.'], joystick: ['Tombol joystick ditekan', 'SW menarik ke GND: pakai pinMode INPUT_PULLUP.'],
 };
+/** keterangan tambahan di panel komponen */
+const NOTES: Partial<Record<PartType, string>> = {
+  l298n: 'VCC 5–12 V (boleh baterai 9V). GND harus satu dengan GND Arduino. Tanpa kabel di ENA/ENB, motor selalu aktif seperti memakai jumper.',
+  irrecv: 'Di kode pakai library IRremote. Tombol remote bisa ditekan saat rangkaian berjalan.',
+  irtx: 'Kirim dengan IrSender.sendNEC(). Sinyalnya sampai ke penerima IR yang ada di papan.',
+  color: 'S0 dan S1 mengatur skala, S2 dan S3 memilih warna yang dibaca, lalu hasilnya diukur dengan pulseIn(OUT, LOW).',
+  mpu6050: 'Di kode pakai library MPU6050_light. SDA dan SCL ke pin I2C board.',
+};
+const SURFACES: [string, string][] = [['#d62828', 'merah'], ['#2b9348', 'hijau'], ['#1d4ed8', 'biru'], ['#f2c200', 'kuning'], ['#f4f4f0', 'putih'], ['#14161a', 'hitam']];
+const percent = (v: number) => `${Math.round(v * 100)}%`;
+const degrees = (v: number) => `${v}°`;
 /** penggeser untuk "dunia nyata" di sekitar sensor */
 const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; min: number; max: number; step: number; show: (v: number) => string }[]>> = {
   ultrasonic: [{ key: 'distance', label: 'Jarak benda', min: 2, max: 200, step: 1, show: (v) => `${v} cm` }],
@@ -34,6 +49,16 @@ const CONTROLS: Partial<Record<PartType, { key: keyof PartProps; label: string; 
   ],
   sound: [{ key: 'sound', label: 'Kerasnya suara', min: 0, max: 1, step: 0.01, show: (v) => `${Math.round(v * 100)}%` }],
   water: [{ key: 'level', label: 'Sensor terendam', min: 0, max: 1, step: 0.01, show: (v) => `${Math.round(v * 100)}%` }],
+  rain: [{ key: 'rain', label: 'Air di sensor', min: 0, max: 1, step: 0.01, show: percent }],
+  mpu6050: [
+    { key: 'angleX', label: 'Miring X', min: -90, max: 90, step: 1, show: degrees },
+    { key: 'angleY', label: 'Miring Y', min: -90, max: 90, step: 1, show: degrees },
+    { key: 'angleZ', label: 'Putar Z', min: -180, max: 180, step: 1, show: degrees },
+  ],
+  joystick: [
+    { key: 'x', label: 'Tuas kiri–kanan', min: 0, max: 1, step: 0.01, show: percent },
+    { key: 'y', label: 'Tuas atas–bawah', min: 0, max: 1, step: 0.01, show: percent },
+  ],
 };
 export const RESISTORS = [100, 220, 330, 1000, 4700, 10000, 100000];
 export const formatOhms = (r: number) => (r >= 1000 ? `${+(r / 1000).toFixed(1)} kΩ` : `${Math.round(r)} Ω`);
@@ -58,6 +83,10 @@ const HELP: Record<Tool, [string, string?]> = {
   diode: ['Klik lubang untuk anoda (+).', 'Klik lubang untuk katoda (−, sisi bergaris).'],
   battery: ['Klik lubang untuk kutub (+) baterai, misalnya jalur +.', 'Klik lubang untuk kutub (−).'],
   motor: ['Klik lubang untuk kabel pertama motor.', 'Klik lubang untuk kabel kedua.'],
+  gearmotor: ['Klik lubang untuk kabel pertama motor.', 'Klik lubang untuk kabel kedua.'],
+  l298n: moduleHelp('l298n'), irrecv: moduleHelp('irrecv'), irtx: moduleHelp('irtx'), color: moduleHelp('color'), mpu6050: moduleHelp('mpu6050'),
+  lcd2004: moduleHelp('lcd2004'), touch: moduleHelp('touch'), line: moduleHelp('line'), vibration: moduleHelp('vibration'), rain: moduleHelp('rain'),
+  joystick: moduleHelp('joystick'),
 };
 
 function Options() {
@@ -112,7 +141,7 @@ function measure(part: Part, r: Reading, volt: (id: string) => number): string[]
 }
 
 function Inspector({ part }: { part: Part }) {
-  const { patchPart, removePart, select, running } = useStore(useShallow((s) => ({ patchPart: s.patchPart, removePart: s.removePart, select: s.select, running: s.running })));
+  const { patchPart, pressRemote, removePart, select, running } = useStore(useShallow((s) => ({ patchPart: s.patchPart, pressRemote: s.pressRemote, removePart: s.removePart, select: s.select, running: s.running })));
   const board = useBoard();
   // hanya keadaan komponen ini yang membuat panelnya digambar ulang
   const r = useStore((s) => s.live.readings.get(part.id));
@@ -152,10 +181,27 @@ function Inspector({ part }: { part: Part }) {
       )}
       {DETECT[part.type] && (
         <>
-          <label className="check"><input type="checkbox" checked={!!part.props.detected} onChange={(e) => patchPart(part.id, { detected: e.target.checked })} /> {DETECT[part.type]}</label>
-          <p className="muted">Keluarannya terbalik: LOW saat mendeteksi, HIGH saat tidak.</p>
+          <label className="check"><input type="checkbox" checked={!!part.props.detected} onChange={(e) => patchPart(part.id, { detected: e.target.checked })} /> {DETECT[part.type]![0]}</label>
+          <p className="muted">{DETECT[part.type]![1]}</p>
         </>
       )}
+      {part.type === 'joystick' && <button className="btn" onClick={() => patchPart(part.id, { x: 0.5, y: 0.5 })}>Lepas tuas ke tengah</button>}
+      {part.type === 'color' && (
+        <div className="options">Warna benda
+          {SURFACES.map(([hex, name]) => (
+            <button key={hex} className="swatch" style={{ background: hex }} aria-pressed={part.props.color === hex} aria-label={name} title={name} onClick={() => patchPart(part.id, { color: hex })} />
+          ))}
+          <input type="color" aria-label="Warna lain" value={part.props.color ?? '#d62828'} onChange={(e) => patchPart(part.id, { color: e.target.value })} />
+        </div>
+      )}
+      {part.type === 'irrecv' && (
+        <div className="remote" role="group" aria-label="Remote inframerah">
+          {REMOTE_KEYS.map(([label, code]) => (
+            <button key={code} disabled={!running} onClick={() => pressRemote(part.id, code)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {NOTES[part.type] && <p className="muted">{NOTES[part.type]}</p>}
       {meter && (
         <div className="meter" aria-live="off">
           {running && r ? measure(part, r, useStore.getState().live.volt).map(([value, note], i) => <span key={i}>{value}{note && <small> {note}</small>}</span>)
@@ -178,7 +224,7 @@ function Inspector({ part }: { part: Part }) {
         </label>
       )}
       {part.type === 'buzzer' && <p className="muted">Hambatan {formatOhms(R_BUZZER)}</p>}
-      {part.type === 'motor' && <p className="muted">Hambatan {formatOhms(R_MOTOR)}. Butuh sekitar 100–200 mA, terlalu besar untuk pin langsung.</p>}
+      {(part.type === 'motor' || part.type === 'gearmotor') && <p className="muted">Hambatan {formatOhms(R_MOTOR)}. Butuh sekitar 100–200 mA, terlalu besar untuk pin langsung.</p>}
       {part.type === 'switch' && (
         <button className="btn" onClick={() => patchPart(part.id, { on: !part.props.on })}>
           COM tersambung ke {part.props.on ? '2' : '1'}. Geser

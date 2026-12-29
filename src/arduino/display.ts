@@ -12,11 +12,14 @@ export interface Screen {
   pixels?: Uint8Array;
 }
 
-const DDRAM = 40; // chip LCD menyimpan 40 karakter per baris, yang terlihat 16
+const DDRAM = 40; // chip LCD menyimpan 40 karakter per baris, yang terlihat 16 atau 20
 
 export class Lcd {
   ready = false;
   private backlight = false;
+  /** ukuran yang ditulis di kode: LiquidCrystal_I2C lcd(0x27, cols, rows) */
+  private cols = 16;
+  private rows = 2;
   private ram = [blank(), blank()];
   private col = 0;
   private row = 0;
@@ -44,12 +47,22 @@ export class Lcd {
 
   command(method: string, args: number[], text: string, data?: ArrayLike<unknown>) {
     switch (method) {
+      case 'config':
+        this.cols = Math.max(8, Math.min(DDRAM, Math.trunc(args[0]) || 16));
+        this.rows = Math.max(1, Math.min(4, Math.trunc(args[1]) || 2));
+        break;
       case 'init': case 'begin': this.clear(); this.ready = true; this.visible = true; break;
       case 'clear': this.clear(); break;
       case 'home': this.col = this.row = this.shift = 0; break;
       case 'backlight': this.backlight = true; break;
       case 'noBacklight': this.backlight = false; break;
-      case 'setCursor': this.col = Math.max(0, Math.min(DDRAM - 1, Math.trunc(args[0]) || 0)); this.row = args[1] ? 1 : 0; break;
+      case 'setCursor': {
+        // baris 3 dan 4 adalah lanjutan baris 1 dan 2 di dalam chip
+        const row = Math.max(0, Math.min(this.rows - 1, Math.trunc(args[1]) || 0));
+        this.col = wrap((row >> 1) * this.cols + Math.max(0, Math.min(DDRAM - 1, Math.trunc(args[0]) || 0)));
+        this.row = row & 1;
+        break;
+      }
       case 'print': case 'write':
         for (const ch of text.slice(0, 200)) if (ch !== '\n' && ch !== '\r') this.put(ch.charCodeAt(0));
         break;
@@ -74,15 +87,19 @@ export class Lcd {
     }
   }
 
-  /** yang terlihat di kaca pada waktu tertentu (mikrodetik) */
-  view(time: number): Screen {
-    const lines = this.ram.map((line) =>
-      this.visible && this.ready ? String.fromCharCode(...Array.from({ length: 16 }, (_, i) => line[wrap(this.shift + i)])) : ' '.repeat(16));
-    const col = wrap(this.col - this.shift);
+  /** yang terlihat di kaca berukuran `width` x `height` pada waktu tertentu (mikrodetik) */
+  view(time: number, width = 16, height = 2): Screen {
+    const on = this.visible && this.ready;
+    const lines = Array.from({ length: height }, (_, row) => {
+      const start = this.shift + (row >> 1) * width;
+      return on ? String.fromCharCode(...Array.from({ length: width }, (_, i) => this.ram[row & 1][wrap(start + i)])) : ' '.repeat(width);
+    });
+    let col = wrap(this.col - this.shift), row = this.row;
+    if (height > 2 && col >= width && col < 2 * width) { col -= width; row += 2; }
     const block = this.blinking && Math.floor(time / 500_000) % 2 === 0;
     return {
       lines, backlight: this.backlight, glyphs: this.glyphs,
-      cursor: this.ready && this.visible && col < 16 && (this.underline || block) ? { col, row: this.row, underline: this.underline, block } : null,
+      cursor: on && col < width && (this.underline || block) ? { col, row, underline: this.underline, block } : null,
     };
   }
 }

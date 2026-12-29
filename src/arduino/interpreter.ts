@@ -1,3 +1,4 @@
+import { addressOf, commandOf, necFrame, reverseBits } from './ir.js';
 import { SketchError } from './lexer.js';
 import { OBJECT_TYPES, parse, type Expr, type Func, type Program, type Stmt, type Type } from './parser.js';
 
@@ -26,6 +27,14 @@ export interface Host {
   lcd(method: string, args: number[], text: string, data?: readonly unknown[]): void;
   oled(method: string, args: number[], text: string, data?: readonly unknown[]): { value: number; cost: number };
   textBounds(text: string, x: number, y: number): [number, number, number, number];
+  /** penerima atau pemancar IR mulai dipakai; `pin` null = pin bawaan library (3) */
+  irBegin(role: 'receive' | 'send', pin: number | null): void;
+  irDecode(): boolean;
+  /** data terakhir yang diterima, susunan decodedRawData */
+  irData(): number;
+  irResume(): void;
+  irSend(raw: number): void;
+  mpu(method: string): number;
 }
 
 /** yang dikeluarkan program saat berjalan: jeda (mikrodetik) atau 0 = satu langkah */
@@ -49,6 +58,13 @@ const CONSTANTS: Record<string, [number, Type]> = {
   TWO_PI: [Math.PI * 2, 'float'], HALF_PI: [Math.PI / 2, 'float'], Wire: [0, 'int'],
   WHITE: [1, 'int'], BLACK: [0, 'int'], INVERSE: [2, 'int'], SSD1306_WHITE: [1, 'int'], SSD1306_BLACK: [0, 'int'], SSD1306_INVERSE: [2, 'int'],
   SSD1306_SWITCHCAPVCC: [2, 'int'], SSD1306_EXTERNALVCC: [1, 'int'],
+  ENABLE_LED_FEEDBACK: [1, 'bool'], DISABLE_LED_FEEDBACK: [0, 'bool'], IRDATA_FLAGS_IS_REPEAT: [1, 'int'],
+};
+
+// nilai yang bisa dibaca dari IrReceiver.decodedIRData
+const IR_FIELDS: Record<string, Type> = {
+  'IrReceiver.decodedIRData.command': 'uint', 'IrReceiver.decodedIRData.address': 'uint',
+  'IrReceiver.decodedIRData.decodedRawData': 'ulong', 'IrReceiver.decodedIRData.flags': 'byte',
 };
 
 // nama -> [jumlah argumen min, maks, tipe hasil]
@@ -64,6 +80,9 @@ const BUILTINS: Record<string, [number, number, Type]> = {
   sin: [1, 1, 'float'], cos: [1, 1, 'float'], tan: [1, 1, 'float'], atan2: [2, 2, 'float'], floor: [1, 1, 'long'], ceil: [1, 1, 'long'],
   radians: [1, 1, 'float'], degrees: [1, 1, 'float'], sizeof: [1, 1, 'int'], strlen: [1, 1, 'int'],
   sprintf: [2, 12, 'int'], snprintf: [3, 13, 'int'], dtostrf: [4, 4, 'String'],
+  'IrReceiver.begin': [1, 3, 'void'], 'IrReceiver.enableIRIn': [0, 0, 'void'], 'IrReceiver.decode': [0, 0, 'bool'],
+  'IrReceiver.resume': [0, 0, 'void'], 'IrReceiver.printIRResultShort': [1, 1, 'void'],
+  'IrSender.begin': [0, 3, 'void'], 'IrSender.sendNEC': [2, 3, 'void'],
 };
 
 // perintah String: [jumlah argumen min, maks, tipe hasil]
@@ -97,10 +116,21 @@ const METHODS: Record<string, Record<string, [number, number, Type]>> = {
     getTextBounds: [7, 7, 'void'],
   },
   DHT: { begin: [0, 1, 'void'], readTemperature: [0, 1, 'float'], readHumidity: [0, 0, 'float'] },
+  IRrecv: { enableIRIn: [0, 0, 'void'], decode: [0, 1, 'bool'], resume: [0, 0, 'void'], blink13: [0, 1, 'void'] },
+  IRsend: { begin: [0, 2, 'void'], sendNEC: [2, 3, 'void'] },
+  IRResults: {},
+  MPU: {
+    begin: [0, 2, 'byte'], calcOffsets: [0, 2, 'void'], calcGyroOffsets: [0, 1, 'void'], calcAccOffsets: [0, 0, 'void'], update: [0, 0, 'void'],
+    getAngleX: [0, 0, 'float'], getAngleY: [0, 0, 'float'], getAngleZ: [0, 0, 'float'], getTemp: [0, 0, 'float'],
+    getAccX: [0, 0, 'float'], getAccY: [0, 0, 'float'], getAccZ: [0, 0, 'float'],
+    getGyroX: [0, 0, 'float'], getGyroY: [0, 0, 'float'], getGyroZ: [0, 0, 'float'],
+  },
 };
 // tipe objek -> [library yang dibutuhkan, jumlah nilai konstruktor min, maks]
 const LIBRARY: Record<string, [string[], number, number]> = {
   Servo: [['Servo.h', 'ESP32Servo.h'], 0, 0], LCD: [['LiquidCrystal_I2C.h'], 3, 3], DHT: [['DHT.h'], 2, 2], OLED: [['Adafruit_SSD1306.h'], 2, 4],
+  IRrecv: [['IRremote.h', 'IRremote.hpp'], 1, 1], IRsend: [['IRremote.h', 'IRremote.hpp'], 0, 1],
+  IRResults: [['IRremote.h', 'IRremote.hpp'], 0, 0], MPU: [['MPU6050_light.h'], 1, 1],
 };
 
 function wrap(type: Type, v: number): number {
@@ -116,7 +146,7 @@ function wrap(type: Type, v: number): number {
   }
 }
 
-const RANK: Record<Type, number> = { Servo: 0, LCD: 0, DHT: 0, OLED: 0, void: 0, bool: 1, char: 2, byte: 3, int: 4, uint: 5, long: 6, ulong: 7, float: 8, String: 9 };
+const RANK: Record<Type, number> = { Servo: 0, LCD: 0, DHT: 0, OLED: 0, IRrecv: 0, IRsend: 0, IRResults: 0, MPU: 0, void: 0, bool: 1, char: 2, byte: 3, int: 4, uint: 5, long: 6, ulong: 7, float: 8, String: 9 };
 const wider = (a: Type, b: Type): Type => {
   const t = RANK[a] >= RANK[b] ? a : b;
   return RANK[t] < RANK.int ? 'int' : t;
@@ -135,6 +165,9 @@ function check(program: Program, board: Record<string, number>) {
     return undefined;
   };
   const fail = (msg: string, line: number): never => { throw new SketchError(msg, line); };
+  const needIr = (line: number) => {
+    if (!LIBRARY.IRrecv[0].some((h) => program.includes.has(h))) fail('Tambahkan #include <IRremote.hpp> di baris paling atas', line);
+  };
 
   function expr(e: Expr): Type {
     const t = ((): Type => {
@@ -142,6 +175,12 @@ function check(program: Program, board: Record<string, number>) {
         case 'num': return e.type!;
         case 'str': return 'String';
         case 'id': {
+          if (Object.hasOwn(IR_FIELDS, e.name)) { needIr(e.line); return IR_FIELDS[e.name]; }
+          const [owner, field] = e.name.split('.');
+          if (field && lookup(owner)?.type === 'IRResults') {
+            if (field !== 'value') fail(`Hanya ${owner}.value yang didukung simulator`, e.line);
+            return 'ulong';
+          }
           const s = lookup(e.name);
           if (s && OBJECT_TYPES.includes(s.type)) fail(`"${e.name}" adalah objek, panggil perintahnya seperti ${e.name}.begin()`, e.line);
           if (s) return s.type;
@@ -160,7 +199,7 @@ function check(program: Program, board: Record<string, number>) {
           if (e.j && !s!.grid) fail(`"${e.name}" bukan array dua dimensi`, e.line);
           return s!.type;
         }
-        case 'ref': return expr(e.e);
+        case 'ref': return e.e.k === 'id' && lookup(e.e.name)?.type === 'IRResults' ? (e.e.type = 'IRResults') : expr(e.e);
         case 'un': { const x = expr(e.e); return e.op === '!' ? 'bool' : wider(x, 'int'); }
         case 'incdec': case 'assign': {
           const target = e.k === 'incdec' ? e.e : e.l;
@@ -201,6 +240,7 @@ function check(program: Program, board: Record<string, number>) {
             if (e.args.length < m[0] || e.args.length > m[1]) fail(`Jumlah argumen ${e.name}() tidak sesuai`, e.line);
             return m[2];
           }
+          if (base === 'IrReceiver' || base === 'IrSender') needIr(e.line);
           const b = BUILTINS[e.name];
           if (!b) fail(`Fungsi "${e.name}" tidak dikenal atau belum didukung simulator`, e.line);
           if (e.args.length < b[0] || e.args.length > b[1]) fail(`Jumlah argumen ${e.name}() tidak sesuai`, e.line);
@@ -298,7 +338,10 @@ export function* execute(program: Program, host: Host): Run {
     switch (e.k) {
       case 'num': return e.v;
       case 'str': return e.v;
-      case 'id': return find(env, e.name)?.value ?? host.constants?.[e.name] ?? CONSTANTS[e.name]?.[0] ?? 1;
+      case 'id': {
+        if (e.name.includes('.')) return property(env, e.name);
+        return find(env, e.name)?.value ?? host.constants?.[e.name] ?? CONSTANTS[e.name]?.[0] ?? 1;
+      }
       case 'index': {
         const slot = find(env, e.name)!;
         const i = Math.trunc(Number(yield* evaluate(e.i, env)));
@@ -346,6 +389,16 @@ export function* execute(program: Program, host: Host): Run {
       }
       case 'call': return yield* call(e, env);
     }
+  }
+
+  /** results.value dan IrReceiver.decodedIRData.* */
+  function property(env: Env, name: string): number {
+    if (name.startsWith('IrReceiver.')) {
+      const raw = host.irData();
+      const field = name.slice(name.lastIndexOf('.') + 1);
+      return field === 'command' ? commandOf(raw) : field === 'address' ? addressOf(raw) : field === 'flags' ? 0 : raw;
+    }
+    return Number(find(env, name.split('.')[0])!.value);
   }
 
   function binop(op: string, l: Value, r: Value, lt: Type, rt: Type, line: number): Value {
@@ -501,6 +554,32 @@ export function* execute(program: Program, host: Host): Run {
         if (method === 'readHumidity') return reading.humidity;
         return n[0] ? reading.temperature * 1.8 + 32 : reading.temperature;
       }
+      if (object.type === 'IRrecv') {
+        if (method === 'enableIRIn') host.irBegin('receive', h);
+        else if (method === 'resume') host.irResume();
+        else if (method === 'decode') {
+          yield 10;
+          if (!host.irDecode()) return 0;
+          const out = e.args[0];
+          if (out?.k === 'ref' && out.e.k === 'id') find(env, out.e.name)!.value = reverseBits(host.irData());
+          return 1;
+        }
+        return 0;
+      }
+      if (object.type === 'IRsend') {
+        if (method === 'begin') host.irBegin('send', n.length ? n[0] : null);
+        else {
+          // dua nilai = library lama (data, jumlah bit); tiga = (alamat, perintah, ulangan)
+          host.irSend(args.length > 2 ? necFrame(n[0], n[1]) : reverseBits(n[0] >>> 0));
+          yield 68_000;
+        }
+        return 0;
+      }
+      if (object.type === 'MPU') {
+        const value = host.mpu(method);
+        yield method.startsWith('calc') ? 1_000_000 : method === 'update' ? 400 : 10;
+        return value;
+      }
       if (method === 'getTextBounds') {
         const box = host.textBounds(format(args[0], e.args[0].type!), n[1], n[2]);
         for (let k = 0; k < 4; k++) {
@@ -554,6 +633,22 @@ export function* execute(program: Program, host: Host): Run {
         return Math.floor(lo + rand() * (hi - lo));
       }
       case 'randomSeed': seed = (Math.abs(n[0]) % 2147483646) + 1; return 0;
+      case 'IrReceiver.begin': host.irBegin('receive', n[0]); return 0;
+      case 'IrReceiver.enableIRIn': return 0;
+      case 'IrReceiver.decode': yield 10; return host.irDecode() ? 1 : 0;
+      case 'IrReceiver.resume': host.irResume(); return 0;
+      case 'IrReceiver.printIRResultShort': {
+        const raw = host.irData();
+        const hex = (v: number) => `0x${v.toString(16).toUpperCase()}`;
+        host.print(`Protocol=NEC Address=${hex(addressOf(raw))} Command=${hex(commandOf(raw))} Raw-Data=${hex(raw)} 32 bits\n`);
+        yield 100;
+        return 0;
+      }
+      case 'IrSender.begin': host.irBegin('send', n.length ? n[0] : null); return 0;
+      case 'IrSender.sendNEC':
+        host.irSend(args.length > 2 ? necFrame(n[0], n[1]) : reverseBits(n[0] >>> 0));
+        yield 68_000;
+        return 0;
       case 'isnan': return Number.isNaN(n[0]) ? 1 : 0;
       case 'F': return args[0];
       case 'Wire.begin': case 'Wire.setClock': return 0;
@@ -615,7 +710,9 @@ export function* execute(program: Program, host: Host): Run {
       if (OBJECT_TYPES.includes(s.type)) {
         const args: number[] = [];
         for (const a of d.args ?? []) args.push(Number(yield* evaluate(a, env)));
-        const handle = s.type === 'Servo' ? host.servoCreate() : s.type === 'DHT' ? args[0] : 0;
+        const handle = s.type === 'Servo' ? host.servoCreate() : s.type === 'DHT' || s.type === 'IRrecv' ? args[0] : 0;
+        if (s.type === 'LCD') host.lcd('config', [args[1], args[2]], '');
+        if (s.type === 'IRsend' && args.length) host.irBegin('send', args[0]);
         if (s.type === 'OLED' && (args[0] !== 128 || args[1] !== 64))
           throw new SketchError('Simulator hanya punya OLED 128x64: tulis display(128, 64, &Wire, -1)', d.line);
         env.vars.set(d.name, { type: s.type, value: handle, isConst: true });
