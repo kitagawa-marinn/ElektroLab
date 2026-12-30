@@ -101,5 +101,10 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
   2 OLED, 250 komponen, dan 50.000 karakter kode.
 - Tombol disederhanakan menjadi 2 kaki. Timing hanya perkiraan, tidak setara chip asli.
 - Rekap guru menunjukkan rangkaian yang lulus uji, bukan bukti bahwa siswa mengerjakannya sendiri.
-  Contoh jawaban bisa dilihat tanpa masuk. Anggap sebagai catatan latihan, bukan nilai ujian.
-- Kata sandi guru dan PIN tidak bisa dipulihkan. PIN direset dengan menghapus siswa (nilainya ikut hilang).
+  Contoh jawaban bisa dilihat tanpa masuk. Kiriman yang rangkaian dan kodenya persis sama dengan contoh
+  ditandai ≡ di rekap, tetapi perubahan kecil saja sudah lolos dari tanda itu. Anggap sebagai catatan
+  latihan, bukan nilai ujian.
+- Guru bisa mereset PIN siswa dari rekap. Kata sandi guru diganti dengan kode pemulihan yang tampil sekali
+  saat kelas dibuat; tanpa kode itu dan tanpa sesi yang masih masuk, kelas tidak bisa dibuka lagi.
+  Kelas lama belum punya kode: tekan "Buat kode pemulihan baru" di halaman guru.
+- Maksimal 100 siswa per kelas.

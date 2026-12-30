@@ -26,7 +26,7 @@ export async function request<T>(action: string, data: object = {}, token?: stri
   return body;
 }
 
-export interface Profile { token: string; code: string; name: string; className: string; key?: string; done?: string[] }
+export interface Profile { token: string; code: string; name: string; className: string; key?: string; done?: string[]; recovery?: string }
 type Sending = { state: 'kirim' } | { state: 'gagal'; message: string };
 
 interface Account {
@@ -35,6 +35,9 @@ interface Account {
   recorded: string[];
   sending: Record<string, Sending>;
   notice: string | null;
+  /** kode pemulihan guru yang baru dibuat; hanya disimpan sampai halaman ditutup */
+  recovery: string | null;
+  setRecovery(recovery: string | null): void;
   signIn(role: Session['role'], profile: Profile): void;
   signOut(notice?: string): void;
   refresh(): Promise<void>;
@@ -60,16 +63,18 @@ export const useAccount = create<Account>((set, get) => {
     recorded: [],
     sending: {},
     notice: null,
+    recovery: null,
+    setRecovery: (recovery) => set({ recovery }),
 
     signIn: (role, p) => {
       const session: Session = { role, token: p.token, code: p.code, name: p.name, className: p.className, key: p.key };
       writeSession(session);
-      set({ session, recorded: p.done ?? [], sending: {}, notice: null });
+      set({ session, recorded: p.done ?? [], sending: {}, notice: null, recovery: p.recovery ?? null });
       useStore.getState().switchProfile(profileOf(session), p.done ?? []);
     },
     signOut: (notice) => {
       writeSession(null);
-      set({ session: null, recorded: [], sending: {}, notice: notice ?? null });
+      set({ session: null, recorded: [], sending: {}, notice: notice ?? null, recovery: null });
       useStore.getState().switchProfile('', []);
     },
     refresh: async () => {

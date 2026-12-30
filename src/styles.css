@@ -420,3 +420,8 @@ abbr { text-decoration: none; }
 .devices iframe { flex: none; width: 100%; height: 280px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .touch { display: flex; flex-wrap: wrap; gap: 6px; }
 .touch button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+td.tick.same { background: #fdf0d2; color: #7a4d00; }
+.actions { white-space: nowrap; }
+.class-code.recovery { border-color: var(--signal); border-width: 2px; }
+.class-code.recovery strong { font-size: 22px; letter-spacing: 0.08em; }

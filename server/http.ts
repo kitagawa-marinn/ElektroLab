@@ -5,7 +5,7 @@ import type { createLimiter } from './limiter.js';
 const MAX_BODY = 250_000;
 
 /** Batas per alamat IP per 10 menit. Longgar karena satu sekolah bisa memakai satu IP yang sama. */
-export const IP_LIMITS = { createClass: 5, register: 120, loginStudent: 200, loginTeacher: 30, me: 300, submit: 200, roster: 40 };
+export const IP_LIMITS = { createClass: 5, register: 160, loginStudent: 200, loginTeacher: 30, resetPassword: 10, newRecovery: 10, resetPin: 100, me: 300, submit: 200, roster: 40 };
 
 const json = (body: object, status: number) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 

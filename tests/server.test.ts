@@ -148,6 +148,52 @@ describe('akun kelas', () => {
     expect((await call('removeStudent', { key: '../info' }, teacher.token)).status).toBe(400);
   });
 
+  it('guru mereset PIN: nilai tetap, sesi lama berakhir', async () => {
+    const a = await withClass();
+    const old = (await a.join('Budi')).body;
+    await a.call('submit', { lessonId: 'led', ...solution('led') }, old.token);
+    expect((await a.call('resetPin', { key: old.key, pin: '111111' }, old.token)).status).toBe(401);
+    expect((await a.call('resetPin', { key: old.key, pin: '12' }, a.teacher.token)).status).toBe(400);
+    expect((await a.call('resetPin', { key: 'f'.repeat(32), pin: '111111' }, a.teacher.token)).status).toBe(404);
+    expect((await a.call('resetPin', { key: old.key, pin: '111111' }, a.teacher.token)).status).toBe(200);
+    expect((await a.call('me', {}, old.token)).status).toBe(401);
+    const login = (pin: string) => a.call('loginStudent', { code: a.teacher.code, name: 'Budi', pin });
+    expect((await login('123456')).status).toBe(401);
+    expect((await login('111111')).body.done).toEqual(['led']);
+  });
+
+  it('kode pemulihan mengganti sandi guru sekali pakai', async () => {
+    const { call, teacher, wait } = await withClass();
+    expect(teacher.recovery).toMatch(/^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/);
+    const reset = (recovery: string, password = 'sandi-baru-1') => call('resetPassword', { code: teacher.code, recovery, password });
+    expect((await reset('AAAA-BBBB-CCCC-DDDD')).status).toBe(401);
+    expect((await reset(teacher.recovery, '12345678')).status).toBe(400);
+    const done = await reset(teacher.recovery.toLowerCase().replace(/-/g, ' '));
+    expect(done.status).toBe(200);
+    expect(done.body.recovery).not.toBe(teacher.recovery);
+    expect((await reset(teacher.recovery)).status).toBe(401);
+    expect((await call('roster', {}, teacher.token)).status).toBe(401);
+    expect((await call('roster', {}, done.body.token)).status).toBe(200);
+    expect((await call('loginTeacher', { code: teacher.code, password: 'rahasia-guru' })).status).toBe(401);
+    expect((await call('loginTeacher', { code: teacher.code, password: 'sandi-baru-1' })).status).toBe(200);
+    wait(60_000);
+    const fresh = (await call('newRecovery', {}, done.body.token)).body.recovery;
+    expect((await reset(done.body.recovery, 'sandi-baru-2')).status).toBe(401);
+    expect((await reset(fresh, 'sandi-baru-2')).status).toBe(200);
+  });
+
+  it('menandai kiriman yang persis sama dengan contoh jawaban', async () => {
+    const { call, teacher, join } = await withClass();
+    const { token } = (await join('Budi')).body;
+    const led = solution('led');
+    await call('submit', { lessonId: 'led', parts: led.parts, code: `// punyaku\n${led.code}` }, token);
+    const blink = solution('blink');
+    await call('submit', { lessonId: 'blink', parts: blink.parts, code: blink.code.replace('delay(', 'delay(0 + ') }, token);
+    const [student] = (await call('roster', {}, teacher.token)).body.students;
+    expect(Object.keys(student.done)).toEqual(['led', 'blink']);
+    expect(student.same).toEqual(['led']);
+  });
+
   it('membatasi jumlah siswa', async () => {
     const { join } = await withClass();
     for (let i = 0; i < MAX_STUDENTS; i++) expect((await join(`Siswa ${i}`)).status).toBe(200);
