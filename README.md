@@ -7,7 +7,7 @@ tulis sketch, lalu lihat hasilnya. Simulasi berjalan di browser; akun kelas mema
 - Board 3,3 V (int 32 bit): ESP32 DevKit, ESP32-C3 Super Mini, NodeMCU ESP8266, Wemos D1 Mini,
   Raspberry Pi Pico (ditulis dengan sketch Arduino, bukan MicroPython), dan STM32 Blue Pill.
 - Komponen: kabel, resistor, LED, LED RGB, tombol, sakelar geser, potensiometer, buzzer, LDR, kapasitor,
-  dioda, transistor NPN, baterai 9V, motor DC, modul relay, servo, LCD 16x2 I2C, ultrasonik HC-SR04,
+  dioda, transistor NPN dan PNP, MOSFET kanal N, induktor, baterai 9V, motor DC, modul relay, servo, LCD 16x2 I2C, ultrasonik HC-SR04,
   DHT11, DHT22, LM35, PIR, gas MQ-2, kelembapan tanah, halangan inframerah, api, suara, level air,
   magnet Hall, motor gearbox, driver motor L298N, penerima dan pemancar IR, sensor warna TCS3200,
   gyroscope MPU6050, LCD 20x4 I2C, sensor sentuh, garis, getar, hujan, dan joystick.
@@ -67,9 +67,14 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 ## Batasan versi ini
 
 - Bahasa Arduino yang didukung: variabel, array 1 dan 2 dimensi, `#define`, fungsi, `if`, `for`, `while`, `do`,
-  `switch`, `String` dasar, `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`,
-  `LiquidCrystal_I2C`, `DHT`, `Adafruit_SSD1306`, `IRremote`, `MPU6050_light`, dan `Wire` (termasuk pemindai
-  alamat I2C dan membaca register MPU6050). Belum ada library lain, `struct`, `class`, pointer, atau interrupt.
+  `switch`, `enum`, `struct`, `class` sederhana, pointer, referensi `&`, `attachInterrupt`, `String` dasar,
+  `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`, `LiquidCrystal_I2C`, `DHT`,
+  `Adafruit_SSD1306`, `IRremote`, `MPU6050_light`, dan `Wire` (termasuk pemindai alamat I2C dan membaca
+  register MPU6050). Belum ada library lain.
+- Belum didukung: pewarisan class, lebih dari satu konstruktor atau fungsi bernama sama, nilai bawaan
+  parameter, `new`/`delete`, dan pointer ke fungsi. `char *` diperlakukan sebagai `String`.
+- Interrupt mengenal `RISING`, `FALLING`, dan `CHANGE` (mode `LOW` belum). Pin-nya mengikuti papan asli,
+  contoh Uno dan Nano hanya D2 dan D3.
 - Simulasi arus DC dengan pengisian kapasitor (langkah 2 ms). Induktor hanya
   mengalami perubahan arus yang lebih cepat dari yang tampak mata; lonjakannya diberi petunjuk.
 - Transistor (NPN dan PNP), MOSFET kanal N, dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,

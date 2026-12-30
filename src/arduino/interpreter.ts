@@ -1,6 +1,8 @@
 import { addressOf, commandOf, necFrame, reverseBits } from './ir.js';
 import { SketchError } from './lexer.js';
-import { OBJECT_TYPES, parse, type Expr, type Func, type Program, type Stmt, type Type } from './parser.js';
+import { OBJECT_TYPES, parse, type Decl, type Expr, type Func, type Program, type Stmt, type Type } from './parser.js';
+import { check, CONSTANTS } from './check.js';
+import { copyValue, Pointer, Struct, type Slot, type Value } from './values.js';
 
 const MAX_ARRAY = 4096;
 
@@ -40,13 +42,15 @@ export interface Host {
   irResume(): void;
   irSend(raw: number): void;
   mpu(method: string): number;
+  /** `run` membuat eksekusi baru fungsi interrupt-nya */
+  attach(num: number, mode: number, run: () => Run<unknown>): void;
+  detach(num: number): void;
+  interruptNumber(pin: number): number;
+  interrupts(on: boolean): void;
 }
 
 /** yang dikeluarkan program saat berjalan: jeda (mikrodetik) atau 0 = satu langkah */
 export type Run<T = void> = Generator<number, T, void>;
-
-type Value = number | string | Value[];
-interface Slot { type: Type; value: Value; isConst: boolean }
 
 /** isi array char sampai karakter nol */
 const cstr = (v: readonly Value[]) => {
@@ -54,91 +58,6 @@ const cstr = (v: readonly Value[]) => {
   return String.fromCharCode(...v.slice(0, end < 0 ? v.length : end).slice(0, 1000).map((c) => Number(c) & 255));
 };
 const chars = (s: string): number[] => [...s.split('').map((c) => c.charCodeAt(0)), 0];
-
-const CONSTANTS: Record<string, [number, Type]> = {
-  HIGH: [1, 'int'], LOW: [0, 'int'], INPUT: [0, 'int'], OUTPUT: [1, 'int'], INPUT_PULLUP: [2, 'int'],
-  true: [1, 'bool'], false: [0, 'bool'], LED_BUILTIN: [13, 'int'], PI: [Math.PI, 'float'],
-  A0: [14, 'int'], A1: [15, 'int'], A2: [16, 'int'], A3: [17, 'int'], A4: [18, 'int'], A5: [19, 'int'], A6: [20, 'int'], A7: [21, 'int'],
-  DEC: [10, 'int'], HEX: [16, 'int'], BIN: [2, 'int'], DHT11: [11, 'int'], DHT22: [22, 'int'],
-  TWO_PI: [Math.PI * 2, 'float'], HALF_PI: [Math.PI / 2, 'float'], Wire: [0, 'int'],
-  WHITE: [1, 'int'], BLACK: [0, 'int'], INVERSE: [2, 'int'], SSD1306_WHITE: [1, 'int'], SSD1306_BLACK: [0, 'int'], SSD1306_INVERSE: [2, 'int'],
-  SSD1306_SWITCHCAPVCC: [2, 'int'], SSD1306_EXTERNALVCC: [1, 'int'],
-  ENABLE_LED_FEEDBACK: [1, 'bool'], DISABLE_LED_FEEDBACK: [0, 'bool'], IRDATA_FLAGS_IS_REPEAT: [1, 'int'],
-};
-
-// nilai yang bisa dibaca dari IrReceiver.decodedIRData
-const IR_FIELDS: Record<string, Type> = {
-  'IrReceiver.decodedIRData.command': 'uint', 'IrReceiver.decodedIRData.address': 'uint',
-  'IrReceiver.decodedIRData.decodedRawData': 'ulong', 'IrReceiver.decodedIRData.flags': 'byte',
-};
-
-// nama -> [jumlah argumen min, maks, tipe hasil]
-const BUILTINS: Record<string, [number, number, Type]> = {
-  pinMode: [2, 2, 'void'], digitalWrite: [2, 2, 'void'], digitalRead: [1, 1, 'int'], analogRead: [1, 1, 'int'],
-  analogWrite: [2, 2, 'void'], delay: [1, 1, 'void'], delayMicroseconds: [1, 1, 'void'], millis: [0, 0, 'ulong'],
-  micros: [0, 0, 'ulong'], tone: [2, 3, 'void'], noTone: [1, 1, 'void'], map: [5, 5, 'long'], constrain: [3, 3, 'int'],
-  min: [2, 2, 'int'], max: [2, 2, 'int'], abs: [1, 1, 'int'], random: [1, 2, 'long'], randomSeed: [1, 1, 'void'],
-  sqrt: [1, 1, 'float'], pow: [2, 2, 'float'], round: [1, 1, 'long'],
-  isnan: [1, 1, 'bool'], pulseIn: [2, 3, 'long'], F: [1, 1, 'String'],
-  'Serial.begin': [1, 1, 'void'], 'Serial.print': [1, 2, 'void'], 'Serial.println': [0, 2, 'void'],
-  'Wire.begin': [0, 3, 'void'], 'Wire.setClock': [1, 1, 'void'], 'Wire.beginTransmission': [1, 1, 'void'],
-  'Wire.write': [1, 2, 'int'], 'Wire.endTransmission': [0, 1, 'byte'], 'Wire.requestFrom': [2, 3, 'byte'],
-  'Wire.available': [0, 0, 'int'], 'Wire.read': [0, 0, 'int'],
-  sin: [1, 1, 'float'], cos: [1, 1, 'float'], tan: [1, 1, 'float'], atan2: [2, 2, 'float'], floor: [1, 1, 'long'], ceil: [1, 1, 'long'],
-  radians: [1, 1, 'float'], degrees: [1, 1, 'float'], sizeof: [1, 1, 'int'], strlen: [1, 1, 'int'],
-  sprintf: [2, 12, 'int'], snprintf: [3, 13, 'int'], dtostrf: [4, 4, 'String'],
-  'IrReceiver.begin': [1, 3, 'void'], 'IrReceiver.enableIRIn': [0, 0, 'void'], 'IrReceiver.decode': [0, 0, 'bool'],
-  'IrReceiver.resume': [0, 0, 'void'], 'IrReceiver.printIRResultShort': [1, 1, 'void'],
-  'IrSender.begin': [0, 3, 'void'], 'IrSender.sendNEC': [2, 3, 'void'],
-};
-
-// perintah String: [jumlah argumen min, maks, tipe hasil]
-const STRING_METHODS: Record<string, [number, number, Type]> = {
-  length: [0, 0, 'int'], charAt: [1, 1, 'char'], substring: [1, 2, 'String'], indexOf: [1, 2, 'int'], lastIndexOf: [1, 1, 'int'],
-  equals: [1, 1, 'bool'], equalsIgnoreCase: [1, 1, 'bool'], startsWith: [1, 1, 'bool'], endsWith: [1, 1, 'bool'],
-  toInt: [0, 0, 'long'], toFloat: [0, 0, 'float'], c_str: [0, 0, 'String'],
-  // yang berikut mengubah String-nya sendiri
-  concat: [1, 1, 'void'], toUpperCase: [0, 0, 'void'], toLowerCase: [0, 0, 'void'], trim: [0, 0, 'void'], replace: [2, 2, 'void'],
-};
-
-const METHODS: Record<string, Record<string, [number, number, Type]>> = {
-  Servo: { attach: [1, 3, 'void'], write: [1, 1, 'void'], read: [0, 0, 'int'], detach: [0, 0, 'void'], attached: [0, 0, 'bool'] },
-  LCD: {
-    init: [0, 0, 'void'], begin: [0, 2, 'void'], backlight: [0, 0, 'void'], noBacklight: [0, 0, 'void'], clear: [0, 0, 'void'],
-    home: [0, 0, 'void'], setCursor: [2, 2, 'void'], print: [1, 2, 'void'], write: [1, 1, 'void'], createChar: [2, 2, 'void'],
-    scrollDisplayLeft: [0, 0, 'void'], scrollDisplayRight: [0, 0, 'void'], autoscroll: [0, 0, 'void'], noAutoscroll: [0, 0, 'void'],
-    leftToRight: [0, 0, 'void'], rightToLeft: [0, 0, 'void'], display: [0, 0, 'void'], noDisplay: [0, 0, 'void'],
-    cursor: [0, 0, 'void'], noCursor: [0, 0, 'void'], blink: [0, 0, 'void'], noBlink: [0, 0, 'void'],
-  },
-  OLED: {
-    begin: [0, 4, 'bool'], display: [0, 0, 'void'], clearDisplay: [0, 0, 'void'], setTextSize: [1, 2, 'void'], setTextColor: [1, 2, 'void'],
-    setCursor: [2, 2, 'void'], print: [1, 2, 'void'], println: [0, 2, 'void'], write: [1, 1, 'void'], setTextWrap: [1, 1, 'void'],
-    cp437: [0, 1, 'void'], setRotation: [1, 1, 'void'], drawPixel: [3, 3, 'void'], drawLine: [5, 5, 'void'],
-    drawFastHLine: [4, 4, 'void'], drawFastVLine: [4, 4, 'void'], drawRect: [5, 5, 'void'], fillRect: [5, 5, 'void'], fillScreen: [1, 1, 'void'],
-    drawCircle: [4, 4, 'void'], fillCircle: [4, 4, 'void'], drawRoundRect: [6, 6, 'void'], fillRoundRect: [6, 6, 'void'],
-    drawTriangle: [7, 7, 'void'], fillTriangle: [7, 7, 'void'], drawBitmap: [6, 7, 'void'], drawChar: [6, 7, 'void'],
-    startscrollright: [2, 2, 'void'], startscrollleft: [2, 2, 'void'], startscrolldiagright: [2, 2, 'void'], startscrolldiagleft: [2, 2, 'void'],
-    stopscroll: [0, 0, 'void'], invertDisplay: [1, 1, 'void'], dim: [1, 1, 'void'], ssd1306_command: [1, 1, 'void'],
-    getPixel: [2, 2, 'bool'], width: [0, 0, 'int'], height: [0, 0, 'int'], getCursorX: [0, 0, 'int'], getCursorY: [0, 0, 'int'],
-    getTextBounds: [7, 7, 'void'],
-  },
-  DHT: { begin: [0, 1, 'void'], readTemperature: [0, 1, 'float'], readHumidity: [0, 0, 'float'] },
-  IRrecv: { enableIRIn: [0, 0, 'void'], decode: [0, 1, 'bool'], resume: [0, 0, 'void'], blink13: [0, 1, 'void'] },
-  IRsend: { begin: [0, 2, 'void'], sendNEC: [2, 3, 'void'] },
-  IRResults: {},
-  MPU: {
-    begin: [0, 2, 'byte'], calcOffsets: [0, 2, 'void'], calcGyroOffsets: [0, 1, 'void'], calcAccOffsets: [0, 0, 'void'], update: [0, 0, 'void'],
-    getAngleX: [0, 0, 'float'], getAngleY: [0, 0, 'float'], getAngleZ: [0, 0, 'float'], getTemp: [0, 0, 'float'],
-    getAccX: [0, 0, 'float'], getAccY: [0, 0, 'float'], getAccZ: [0, 0, 'float'],
-    getGyroX: [0, 0, 'float'], getGyroY: [0, 0, 'float'], getGyroZ: [0, 0, 'float'],
-  },
-};
-// tipe objek -> [library yang dibutuhkan, jumlah nilai konstruktor min, maks]
-const LIBRARY: Record<string, [string[], number, number]> = {
-  Servo: [['Servo.h', 'ESP32Servo.h'], 0, 0], LCD: [['LiquidCrystal_I2C.h'], 3, 3], DHT: [['DHT.h'], 2, 2], OLED: [['Adafruit_SSD1306.h'], 2, 4],
-  IRrecv: [['IRremote.h', 'IRremote.hpp'], 1, 1], IRsend: [['IRremote.h', 'IRremote.hpp'], 0, 1],
-  IRResults: [['IRremote.h', 'IRremote.hpp'], 0, 0], MPU: [['MPU6050_light.h'], 1, 1],
-};
 
 function wrap(type: Type, v: number): number {
   switch (type) {
@@ -153,165 +72,14 @@ function wrap(type: Type, v: number): number {
   }
 }
 
-const RANK: Record<Type, number> = { Servo: 0, LCD: 0, DHT: 0, OLED: 0, IRrecv: 0, IRsend: 0, IRResults: 0, MPU: 0, void: 0, bool: 1, char: 2, byte: 3, short: 3.5, ushort: 3.6, int: 4, uint: 5, long: 6, ulong: 7, float: 8, String: 9 };
-const wider = (a: Type, b: Type): Type => {
-  const t = RANK[a] >= RANK[b] ? a : b;
-  return RANK[t] < RANK.int ? 'int' : t;
-};
-const COMPARE = ['==', '!=', '<', '>', '<=', '>=', '&&', '||'];
-
-/** Pemeriksaan sebelum jalan: nama yang belum dideklarasikan + tipe tiap ekspresi. */
-/** `board`: nama tambahan milik papan (contoh D1 di NodeMCU) */
-function check(program: Program, board: Record<string, number>) {
-  const scopes: Map<string, { type: Type; array: boolean; isConst: boolean; grid?: boolean }>[] = [new Map()];
-  const lookup = (name: string) => {
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      const s = scopes[i].get(name);
-      if (s) return s;
-    }
-    return undefined;
-  };
-  const fail = (msg: string, line: number): never => { throw new SketchError(msg, line); };
-  const needIr = (line: number) => {
-    if (!LIBRARY.IRrecv[0].some((h) => program.includes.has(h))) fail('Tambahkan #include <IRremote.hpp> di baris paling atas', line);
-  };
-
-  function expr(e: Expr): Type {
-    const t = ((): Type => {
-      switch (e.k) {
-        case 'num': return e.type!;
-        case 'str': return 'String';
-        case 'id': {
-          if (Object.hasOwn(IR_FIELDS, e.name)) { needIr(e.line); return IR_FIELDS[e.name]; }
-          const [owner, field] = e.name.split('.');
-          if (field && lookup(owner)?.type === 'IRResults') {
-            if (field !== 'value') fail(`Hanya ${owner}.value yang didukung simulator`, e.line);
-            return 'ulong';
-          }
-          const s = lookup(e.name);
-          if (s && OBJECT_TYPES.includes(s.type)) fail(`"${e.name}" adalah objek, panggil perintahnya seperti ${e.name}.begin()`, e.line);
-          if (s) return s.type;
-          if (e.name in CONSTANTS) return CONSTANTS[e.name][1];
-          if (Object.hasOwn(board, e.name)) return 'int';
-          if (e.name === 'Serial') return 'bool';
-          return fail(`"${e.name}" belum dideklarasikan (periksa ejaan dan huruf besar/kecil)`, e.line);
-        }
-        case 'index': {
-          const s = lookup(e.name);
-          if (!s) fail(`Array "${e.name}" belum dideklarasikan`, e.line);
-          expr(e.i);
-          if (e.j) expr(e.j);
-          if (s!.type === 'String' && !s!.array) return 'char';
-          if (!s!.array) fail(`"${e.name}" bukan array`, e.line);
-          if (e.j && !s!.grid) fail(`"${e.name}" bukan array dua dimensi`, e.line);
-          return s!.type;
-        }
-        case 'ref': return e.e.k === 'id' && lookup(e.e.name)?.type === 'IRResults' ? (e.e.type = 'IRResults') : expr(e.e);
-        case 'un': { const x = expr(e.e); return e.op === '!' ? 'bool' : wider(x, 'int'); }
-        case 'incdec': case 'assign': {
-          const target = e.k === 'incdec' ? e.e : e.l;
-          if (target.k !== 'id' && target.k !== 'index') fail('Hanya variabel yang bisa diubah nilainya', e.line);
-          const type = expr(target);
-          const s = lookup((target as { name: string }).name);
-          if (!s || s.isConst) fail(`"${(target as { name: string }).name}" adalah konstanta, nilainya tidak bisa diubah`, e.line);
-          if (e.k === 'assign') expr(e.r);
-          return type;
-        }
-        case 'bin': {
-          const l = expr(e.l), r = expr(e.r);
-          if (COMPARE.includes(e.op)) return 'bool';
-          return wider(l, r);
-        }
-        case 'cond': { expr(e.c); return wider(expr(e.a), expr(e.b)); }
-        case 'cast': expr(e.e); if (e.extra) expr(e.extra); return e.to;
-        case 'list': e.items.forEach(expr); return 'int';
-        case 'call': {
-          e.args.forEach(expr);
-          const user = program.funcs.get(e.name);
-          if (user) {
-            if (user.params.length !== e.args.length) fail(`Fungsi ${e.name} butuh ${user.params.length} argumen`, e.line);
-            return user.ret;
-          }
-          const [base, method] = e.name.split('.');
-          const object = !e.target && method ? lookup(base) : undefined;
-          if (e.target || (object?.type === 'String' && !object.array)) {
-            if (e.target && expr(e.target) !== 'String') fail(`Perintah ${method}() hanya untuk String`, e.line);
-            const m = STRING_METHODS[method];
-            if (!m) fail(`String tidak punya perintah ${method}() di simulator`, e.line);
-            if (e.args.length < m[0] || e.args.length > m[1]) fail(`Jumlah argumen ${method}() tidak sesuai`, e.line);
-            return m[2];
-          }
-          if (object && OBJECT_TYPES.includes(object.type)) {
-            const m = METHODS[object.type][method];
-            if (!m) fail(`"${base}" tidak punya perintah ${method}()`, e.line);
-            if (e.args.length < m[0] || e.args.length > m[1]) fail(`Jumlah argumen ${e.name}() tidak sesuai`, e.line);
-            return m[2];
-          }
-          if (base === 'IrReceiver' || base === 'IrSender') needIr(e.line);
-          const b = BUILTINS[e.name];
-          if (!b) fail(`Fungsi "${e.name}" tidak dikenal atau belum didukung simulator`, e.line);
-          if (e.args.length < b[0] || e.args.length > b[1]) fail(`Jumlah argumen ${e.name}() tidak sesuai`, e.line);
-          if (e.name === 'F') return e.args[0].type!;
-          if (['min', 'max', 'abs', 'constrain'].includes(e.name)) return e.args.map((a) => a.type!).reduce(wider);
-          return b[2];
-        }
-      }
-    })();
-    e.type = t;
-    return t;
-  }
-
-  function stmt(s: Stmt) {
-    switch (s.k) {
-      case 'decl':
-        for (const v of s.vars) {
-          if (OBJECT_TYPES.includes(s.type)) {
-            const [headers, min, max] = LIBRARY[s.type];
-            if (!headers.some((h) => program.includes.has(h))) fail(`Tambahkan #include <${headers[0]}> di baris paling atas`, v.line);
-            if (v.size !== undefined || v.init) fail(`"${v.name}" tidak bisa berupa array atau diberi nilai "="`, v.line);
-            const argc = v.args?.length ?? 0;
-            if (argc < min || argc > max) fail(`"${v.name}" butuh ${min} nilai di dalam kurung`, v.line);
-            v.args?.forEach(expr);
-          }
-          if (v.size) expr(v.size);
-          if (v.size2) expr(v.size2);
-          if (v.init) expr(v.init);
-          const scope = scopes[scopes.length - 1];
-          if (scope.has(v.name)) fail(`"${v.name}" dideklarasikan dua kali`, v.line);
-          scope.set(v.name, { type: s.type, array: v.size !== undefined || s.pointer, isConst: s.isConst, grid: v.size2 !== undefined || s.pointer });
-        }
-        break;
-      case 'expr': expr(s.e); break;
-      case 'block': scoped(() => s.body.forEach(stmt)); break;
-      case 'if': expr(s.c); scoped(() => stmt(s.a)); if (s.b) scoped(() => stmt(s.b!)); break;
-      case 'for': scoped(() => { if (s.init) stmt(s.init); if (s.c) expr(s.c); if (s.step) expr(s.step); scoped(() => stmt(s.body)); }); break;
-      case 'while': case 'do': expr(s.c); scoped(() => stmt(s.body)); break;
-      case 'switch': expr(s.e); scoped(() => s.cases.forEach((c) => { if (c.test) expr(c.test); c.body.forEach(stmt); })); break;
-      case 'return': if (s.e) expr(s.e); break;
-    }
-  }
-  function scoped(fn: () => void) {
-    scopes.push(new Map());
-    fn();
-    scopes.pop();
-  }
-
-  program.globals.forEach(stmt);
-  for (const f of program.funcs.values()) {
-    scoped(() => {
-      for (const p of f.params) scopes[scopes.length - 1].set(p.name, { type: p.type, array: p.array, isConst: false, grid: p.array });
-      f.body.forEach(stmt);
-    });
-  }
-  for (const name of ['setup', 'loop'])
-    if (!program.funcs.has(name)) fail(`Fungsi void ${name}() wajib ada`, 1);
-}
-
 export function compile(source: string, constants: Record<string, number> = {}): Program {
   const program = parse(source);
   check(program, constants);
   return program;
 }
+
+type Call = Extract<Expr, { k: 'call' }>;
+type Ref = { get: () => Value; set: (v: Value) => Value };
 
 type Signal = { s: 'break' } | { s: 'continue' } | { s: 'return'; v: Value } | undefined;
 type Env = { vars: Map<string, Slot>; up: Env | null };
@@ -336,59 +104,78 @@ export function* execute(program: Program, host: Host): Run {
 
   const format = (v: Value, type: Type, extra?: number): string => {
     if (Array.isArray(v)) return type === 'char' ? cstr(v) : '';
+    if (v instanceof Pointer) return `0x${(0x100 + v.at).toString(16).toUpperCase()}`;
+    if (v instanceof Struct) return '';
     if (type === 'String') return String(v);
     if (type === 'char') return String.fromCharCode(Number(v));
     if (type === 'float') return Number(v).toFixed(Math.max(0, Math.min(10, extra ?? 2)));
     return Number(v).toString(extra ?? 10).toUpperCase();
   };
 
+  const truthy = (v: Value) => (typeof v === 'object' ? true : Number(v) !== 0);
+
+  /** isi ke-i dari array, pointer, atau String */
+  function at(base: Value, i: number, name: string, line: number): Value {
+    if (base instanceof Pointer) return base.get(line, i);
+    if (typeof base === 'string') return base.charCodeAt(i) || 0;
+    return element(base, i, name, line);
+  }
+
   function* evaluate(e: Expr, env: Env): Run<Value> {
     switch (e.k) {
       case 'num': return e.v;
       case 'str': return e.v;
       case 'id': {
-        if (e.name.includes('.')) return property(env, e.name);
+        if (e.name.includes('.')) return property(e.name);
         return find(env, e.name)?.value ?? host.constants?.[e.name] ?? CONSTANTS[e.name]?.[0] ?? 1;
       }
-      case 'index': {
-        const slot = find(env, e.name)!;
-        const i = Math.trunc(Number(yield* evaluate(e.i, env)));
-        if (typeof slot.value === 'string') return slot.value.charCodeAt(i) || 0;
-        const item = element(slot.value, i, e.name, e.line);
-        if (!e.j) return item;
-        const j = Math.trunc(Number(yield* evaluate(e.j, env)));
-        if (typeof item === 'string') return item.charCodeAt(j) || 0;
-        return element(item, j, e.name, e.line);
+      case 'member': {
+        if (e.target.type === 'IRResults') return Number(find(env, (e.target as { name: string }).name)!.value);
+        return (yield* lvalue(e, env)).get();
       }
-      case 'ref': return yield* evaluate(e.e, env);
+      case 'index': {
+        const base = e.target ? yield* evaluate(e.target, env) : find(env, e.name)!.value;
+        const i = Math.trunc(Number(yield* evaluate(e.i, env)));
+        const item = at(base, i, e.name, e.line);
+        if (!e.j) return item;
+        return at(item, Math.trunc(Number(yield* evaluate(e.j, env))), e.name, e.line);
+      }
+      case 'ref': return yield* address(e.e, env);
       case 'un': {
-        const v = Number(yield* evaluate(e.e, env));
-        return e.op === '!' ? (v ? 0 : 1) : e.op === '-' ? -v : e.op === '~' ? ~v : v;
+        const value = yield* evaluate(e.e, env);
+        if (e.op === '*') return at(pointer(value, e.line), 0, '', e.line);
+        if (e.op === '!') return truthy(value) ? 0 : 1;
+        const v = Number(value);
+        return e.op === '-' ? -v : e.op === '~' ? ~v : v;
       }
       case 'incdec': {
         const ref = yield* lvalue(e.e, env);
-        const old = Number(ref.get());
-        const now = ref.set(old + (e.op === '++' ? 1 : -1));
+        const old = ref.get();
+        const by = e.op === '++' ? 1 : -1;
+        const now = ref.set(old instanceof Pointer ? old.move(by) : Number(old) + by);
         return e.prefix ? now : old;
       }
       case 'assign': {
         const ref = yield* lvalue(e.l, env);
         let v = yield* evaluate(e.r, env);
-        if (e.op !== '=') v = binop(e.op.slice(0, -1), ref.get(), v, e.l.type!, e.r.type!, e.line);
-        else if (e.l.type === 'String') v = format(v, e.r.type!);
+        const type = e.l.type!;
+        if (type.startsWith('@') && e.r.k === 'list') v = yield* make(type.slice(1), undefined, e.r, env);
+        if (e.op !== '=') v = binop(e.op.slice(0, -1), ref.get(), v, type, e.r.type!, e.line);
+        else if (type === 'String') v = format(v, e.r.type!);
         return ref.set(v);
       }
       case 'bin': {
         const l = yield* evaluate(e.l, env);
-        if (e.op === '&&') return l && (yield* evaluate(e.r, env)) ? 1 : 0;
-        if (e.op === '||') return l || (yield* evaluate(e.r, env)) ? 1 : 0;
+        if (e.op === '&&') return truthy(l) && truthy(yield* evaluate(e.r, env)) ? 1 : 0;
+        if (e.op === '||') return truthy(l) || truthy(yield* evaluate(e.r, env)) ? 1 : 0;
         return binop(e.op, l, yield* evaluate(e.r, env), e.l.type!, e.r.type!, e.line);
       }
-      case 'cond': return yield* evaluate((yield* evaluate(e.c, env)) ? e.a : e.b, env);
+      case 'cond': return yield* evaluate(truthy(yield* evaluate(e.c, env)) ? e.a : e.b, env);
       case 'cast': {
         const v = yield* evaluate(e.e, env);
         const extra = e.extra ? Number(yield* evaluate(e.extra, env)) : undefined;
-        return e.to === 'String' ? format(v, e.e.type!, extra) : wrap(sized(e.to), Number(v));
+        if (e.to === 'String') return format(v, e.e.type!, extra);
+        return e.to.startsWith('*') || e.to.startsWith('@') ? convert(e.to, v) : wrap(sized(e.to), Number(v));
       }
       case 'list': {
         const out: Value[] = [];
@@ -396,17 +183,70 @@ export function* execute(program: Program, host: Host): Run {
         return out;
       }
       case 'call': return yield* call(e, env);
+      case 'method': {
+        const self = (yield* evaluate(e.obj, env)) as Struct;
+        const f = program.classes.get(e.cls)!.methods.get(e.method)!;
+        return yield* invoke(f, yield* bind(f, e.args, env), self);
+      }
     }
   }
 
-  /** results.value dan IrReceiver.decodedIRData.* */
-  function property(env: Env, name: string): number {
-    if (name.startsWith('IrReceiver.')) {
-      const raw = host.irData();
-      const field = name.slice(name.lastIndexOf('.') + 1);
-      return field === 'command' ? commandOf(raw) : field === 'address' ? addressOf(raw) : field === 'flags' ? 0 : raw;
+  function pointer(v: Value, line: number): Value {
+    if (v instanceof Pointer || Array.isArray(v)) return v;
+    throw new SketchError('Pointer kosong (NULL) tidak bisa dibaca atau ditulis', line);
+  }
+
+  /** alamat sebuah nilai, untuk operator & */
+  function* address(e: Expr, env: Env): Run<Value> {
+    if (e.k === 'id') {
+      const slot = find(env, e.name);
+      if (!slot) return yield* evaluate(e, env); // konstanta seperti &Wire
+      return Array.isArray(slot.value) ? new Pointer(slot.value) : new Pointer(slot);
     }
-    return Number(find(env, name.split('.')[0])!.value);
+    if (e.k === 'index') {
+      let base = e.target ? yield* evaluate(e.target, env) : find(env, e.name)!.value;
+      let i = Math.trunc(Number(yield* evaluate(e.i, env)));
+      if (e.j) {
+        base = at(base, i, e.name, e.line);
+        i = Math.trunc(Number(yield* evaluate(e.j, env)));
+      }
+      return base instanceof Pointer ? base.move(i) : new Pointer(base as Value[], i);
+    }
+    if (e.k === 'member') {
+      const obj = (yield* evaluate(e.target, env)) as Struct;
+      const slot = obj.fields.get(e.field)!;
+      return Array.isArray(slot.value) ? new Pointer(slot.value) : new Pointer(slot);
+    }
+    if (e.k === 'un' && e.op === '*') return yield* evaluate(e.e, env);
+    return yield* evaluate(e, env);
+  }
+
+  /** IrReceiver.decodedIRData.* */
+  function property(name: string): number {
+    const raw = host.irData();
+    const field = name.slice(name.lastIndexOf('.') + 1);
+    return field === 'command' ? commandOf(raw) : field === 'address' ? addressOf(raw) : field === 'flags' ? 0 : raw;
+  }
+
+  /** hitungan pointer: geser, jarak, dan perbandingan */
+  function pointerOp(op: string, l: Value, r: Value, line: number): Value {
+    const a = Array.isArray(l) ? new Pointer(l) : l, b = Array.isArray(r) ? new Pointer(r) : r;
+    const same = a instanceof Pointer ? a.same(b) : !(b instanceof Pointer) && Number(a) === Number(b);
+    switch (op) {
+      case '==': return same ? 1 : 0;
+      case '!=': return same ? 0 : 1;
+      case '+':
+        if (a instanceof Pointer && !(b instanceof Pointer)) return a.move(Number(b));
+        if (b instanceof Pointer && !(a instanceof Pointer)) return b.move(Number(a));
+        break;
+      case '-':
+        if (a instanceof Pointer) return b instanceof Pointer ? a.at - b.at : a.move(-Number(b));
+        break;
+      case '<': case '>': case '<=': case '>=':
+        if (a instanceof Pointer && b instanceof Pointer)
+          return (op === '<' ? a.at < b.at : op === '>' ? a.at > b.at : op === '<=' ? a.at <= b.at : a.at >= b.at) ? 1 : 0;
+    }
+    throw new SketchError(`Operator "${op}" tidak bisa dipakai pada pointer`, line);
   }
 
   function binop(op: string, l: Value, r: Value, lt: Type, rt: Type, line: number): Value {
@@ -420,6 +260,7 @@ export function* execute(program: Program, host: Host): Run {
       if (op === '!=') return a !== b ? 1 : 0;
       throw new SketchError(`Operator "${op}" tidak bisa dipakai pada String`, line);
     }
+    if (typeof l === 'object' || typeof r === 'object') return pointerOp(op, l, r, line);
     const a = Number(l), b = Number(r);
     const float = lt === 'float' || rt === 'float';
     switch (op) {
@@ -453,27 +294,44 @@ export function* execute(program: Program, host: Host): Run {
     return array[i];
   }
 
-  function* lvalue(e: Expr, env: Env): Run<{ get: () => Value; set: (v: Value) => Value }> {
-    const slot = find(env, (e as { name: string }).name)!;
-    if (e.k === 'index') {
-      let arr = slot.value;
-      let i = Math.trunc(Number(yield* evaluate(e.i, env)));
-      let item = element(arr, i, e.name, e.line);
-      if (e.j) {
-        arr = item;
-        i = Math.trunc(Number(yield* evaluate(e.j, env)));
-        item = element(arr, i, e.name, e.line);
-      }
-      const list = arr as Value[];
-      return { get: () => list[i], set: (v) => (list[i] = convert(slot.type, v)) };
+  function* lvalue(e: Expr, env: Env): Run<Ref> {
+    if (e.k === 'member') {
+      const obj = (yield* evaluate(e.target, env)) as Struct;
+      const slot = obj.fields.get(e.field)!;
+      return { get: () => slot.value, set: (v) => (slot.value = convert(slot.type, v)) };
     }
+    if (e.k === 'un') {
+      const p = pointer(yield* evaluate(e.e, env), e.line);
+      const target = p instanceof Pointer ? p : new Pointer(p as Value[]);
+      return { get: () => target.get(e.line), set: (v) => target.set(convert(e.type!, v), e.line) };
+    }
+    if (e.k === 'index') {
+      let base = e.target ? yield* evaluate(e.target, env) : find(env, e.name)!.value;
+      let i = Math.trunc(Number(yield* evaluate(e.i, env)));
+      if (e.j) {
+        base = at(base, i, e.name, e.line);
+        i = Math.trunc(Number(yield* evaluate(e.j, env)));
+      }
+      if (base instanceof Pointer) {
+        const p = base;
+        return { get: () => p.get(e.line, i), set: (v) => p.set(convert(e.type!, v), e.line, i) };
+      }
+      element(base, i, e.name, e.line);
+      const list = base as Value[];
+      return { get: () => list[i], set: (v) => (list[i] = convert(e.type!, v)) };
+    }
+    const slot = find(env, (e as { name: string }).name)!;
     return { get: () => slot.value, set: (v) => (slot.value = convert(slot.type, v)) };
   }
 
-  // array diteruskan apa adanya (seperti penunjuk di C)
-  const convert = (type: Type, v: Value): Value => (Array.isArray(v) ? v : type === 'String' ? String(v) : wrap(sized(type), Number(v)));
+  // array diteruskan apa adanya (seperti penunjuk di C), struct disalin
+  const convert = (type: Type, v: Value): Value => {
+    if (type.startsWith('*')) return Array.isArray(v) ? new Pointer(v) : v;
+    if (type.startsWith('@')) return Array.isArray(v) ? v : copyValue(v);
+    return Array.isArray(v) || v instanceof Pointer ? v : type === 'String' ? String(v) : wrap(sized(type), Number(v));
+  };
 
-  function* stringMethod(e: Extract<Expr, { k: 'call' }>, args: Value[], env: Env): Run<Value> {
+  function* stringMethod(e: Call, args: Value[], env: Env): Run<Value> {
     const [base, method] = e.name.split('.');
     const target: Expr | undefined = e.target ?? { k: 'id', name: base, line: e.line };
     const s = format(yield* evaluate(target, env), 'String');
@@ -503,7 +361,7 @@ export function* execute(program: Program, host: Host): Run {
       default: out = text ? s.split(text).join(format(args[1], e.args[1].type!)) : s;
     }
     if (out.length > 5000) throw new SketchError('String terlalu panjang', e.line);
-    if (target.k === 'id' || target.k === 'index') (yield* lvalue(target, env)).set(out);
+    if (target.k === 'id' || target.k === 'index' || target.k === 'member') (yield* lvalue(target, env)).set(out);
     return 0;
   }
 
@@ -535,11 +393,26 @@ export function* execute(program: Program, host: Host): Run {
     codes.forEach((c, i) => (buffer[i] = c));
   }
 
-  function* call(e: Extract<Expr, { k: 'call' }>, env: Env): Run<Value> {
+  /** bytes sebuah nilai, untuk sizeof */
+  function bytes(v: Value, type: Type): number {
+    if (typeof v === 'string') return v.length + 1;
+    if (Array.isArray(v)) return v.reduce<number>((sum, item) => sum + bytes(item, type), 0);
+    if (v instanceof Struct) return [...v.fields.values()].reduce((sum, f) => sum + bytes(f.value, f.type), 0);
+    if (v instanceof Pointer) return host.wideInt ? 4 : 2;
+    return { int: host.wideInt ? 4 : 2, uint: host.wideInt ? 4 : 2, short: 2, ushort: 2, long: 4, ulong: 4, float: 4 }[type as string] ?? 1;
+  }
+
+  function* call(e: Call, env: Env): Run<Value> {
+    if (program.classes.has(e.name)) return yield* make(e.name, e.args, undefined, env);
+    const user = program.funcs.get(e.name);
+    if (user) return yield* invoke(user, yield* bind(user, e.args, env));
+    if (e.name === 'attachInterrupt') {
+      const isr = program.funcs.get((e.args[1] as { name: string }).name)!;
+      host.attach(Number(yield* evaluate(e.args[0], env)), Number(yield* evaluate(e.args[2], env)), () => invoke(isr, []));
+      return 0;
+    }
     const args: Value[] = [];
     for (const a of e.args) args.push(yield* evaluate(a, env));
-    const user = program.funcs.get(e.name);
-    if (user) return yield* invoke(user, args);
     const n = args.map(Number);
     const [base, method] = e.name.split('.');
     const object = !e.target && method ? find(env, base) : undefined;
@@ -657,6 +530,10 @@ export function* execute(program: Program, host: Host): Run {
         host.irSend(args.length > 2 ? necFrame(n[0], n[1]) : reverseBits(n[0] >>> 0));
         yield 68_000;
         return 0;
+      case 'detachInterrupt': host.detach(n[0]); return 0;
+      case 'digitalPinToInterrupt': return host.interruptNumber(n[0]);
+      case 'interrupts': case 'sei': host.interrupts(true); return 0;
+      case 'noInterrupts': case 'cli': host.interrupts(false); return 0;
       case 'isnan': return Number.isNaN(n[0]) ? 1 : 0;
       case 'F': return args[0];
       case 'Wire.begin': case 'Wire.setClock': return 0;
@@ -673,12 +550,7 @@ export function* execute(program: Program, host: Host): Run {
       case 'ceil': return Math.ceil(n[0]);
       case 'radians': return (n[0] * Math.PI) / 180;
       case 'degrees': return (n[0] * 180) / Math.PI;
-      case 'sizeof': {
-        const bytes = { int: host.wideInt ? 4 : 2, uint: host.wideInt ? 4 : 2, short: 2, ushort: 2, long: 4, ulong: 4, float: 4 }[e.args[0].type as string] ?? 1;
-        const v = args[0];
-        if (typeof v === 'string') return v.length + 1;
-        return Array.isArray(v) ? v.flat().length * bytes : bytes;
-      }
+      case 'sizeof': return bytes(args[0], e.args[0].type!);
       case 'strlen': return format(args[0], e.args[0].type!).length;
       case 'sprintf': case 'snprintf': {
         const skip = e.name === 'sprintf' ? 1 : 2;
@@ -708,51 +580,122 @@ export function* execute(program: Program, host: Host): Run {
     throw new SketchError(`Fungsi "${e.name}" belum didukung`, e.line);
   }
 
-  function* invoke(f: Func, args: Value[]): Run<Value> {
+  /** siapkan parameter fungsi; yang ber-& menunjuk ke variabel pemanggil */
+  function* bind(f: Func, args: Expr[], env: Env): Run<Map<string, Slot>> {
+    const vars = new Map<string, Slot>();
+    for (const [k, p] of f.params.entries()) {
+      const a = args[k];
+      if (OBJECT_TYPES.includes(p.type)) {
+        vars.set(p.name, find(env, (a as { name: string }).name)!);
+        continue;
+      }
+      if (p.ref && (a.k === 'id' ? !!find(env, a.name) : a.k === 'index' || a.k === 'member' || (a.k === 'un' && a.op === '*'))) {
+        const ref = yield* lvalue(a, env);
+        vars.set(p.name, { type: p.type, isConst: false, get value() { return ref.get(); }, set value(v) { ref.set(v); } });
+        continue;
+      }
+      const value = p.type.startsWith('@') && a.k === 'list' ? yield* make(p.type.slice(1), undefined, a, env) : yield* evaluate(a, env);
+      vars.set(p.name, { type: p.type, value: p.array ? value : convert(p.type, value), isConst: false });
+    }
+    return vars;
+  }
+
+  /** lingkungan sebuah perintah class: parameter, lalu `this`, lalu anggota objeknya */
+  const inside = (self: Struct): Env => ({
+    vars: new Map([['this', { type: `*@${self.cls}`, value: new Pointer({ type: `@${self.cls}`, value: self, isConst: true }), isConst: true }]]),
+    up: { vars: self.fields, up: globals },
+  });
+
+  function* invoke(f: Func, params: Map<string, Slot> | never[], self?: Struct): Run<Value> {
     if (++depth > 100) throw new SketchError(`Fungsi ${f.name} memanggil dirinya terus-menerus`, f.line);
-    const env: Env = { vars: new Map(), up: globals };
-    f.params.forEach((p, i) => env.vars.set(p.name, { type: p.type, value: p.array ? args[i] : convert(p.type, args[i]), isConst: false }));
+    const env: Env = { vars: new Map(params as Map<string, Slot>), up: self ? inside(self) : globals };
     const sig = yield* runList(f.body, env);
     depth--;
     return sig?.s === 'return' && f.ret !== 'void' ? convert(f.ret, sig.v) : 0;
   }
 
-  function* declare(s: Extract<Stmt, { k: 'decl' }>, env: Env): Run {
+  /** buat satu objek struct/class */
+  function* make(cls: string, args: Expr[] | undefined, init: Expr | undefined, env: Env): Run<Struct> {
+    const def = program.classes.get(cls)!;
+    if (!args && init && init.k !== 'list') return copyValue(yield* evaluate(init, env)) as Struct;
+    if (++depth > 100) throw new SketchError(`${cls} membuat dirinya terus-menerus`, 0);
+    const self = new Struct(cls, new Map());
+    for (const field of def.fields) yield* declare(field, { vars: self.fields, up: globals });
+    const values = args ?? (init?.k === 'list' ? init.items : []);
+    const ctor = def.ctor;
+    if (ctor) {
+      const scope: Env = { vars: yield* bind(ctor, values, env), up: inside(self) };
+      for (const set of ctor.inits) {
+        const slot = self.fields.get(set.field)!;
+        slot.value = slot.type.startsWith('@') ? yield* make(slot.type.slice(1), set.args, undefined, scope)
+          : convert(slot.type, yield* evaluate(set.args[0], scope));
+      }
+      yield* runList(ctor.body, scope);
+    } else {
+      const slots = [...self.fields.values()];
+      for (const [k, item] of values.entries()) {
+        const slot = slots[k];
+        if (Array.isArray(slot.value)) {
+          const list = yield* evaluate(item, env);
+          const items = typeof list === 'string' ? chars(list) : list as Value[];
+          for (let i = 0; i < slot.value.length; i++) slot.value[i] = convert(slot.type, items[i] ?? 0);
+        } else if (slot.type.startsWith('@') && item.k === 'list') slot.value = yield* make(slot.type.slice(1), undefined, item, env);
+        else slot.value = convert(slot.type, yield* evaluate(item, env));
+      }
+    }
+    depth--;
+    return self;
+  }
+
+  function* declare(s: Decl, env: Env): Run {
     for (const d of s.vars) {
+      const type = d.type ?? s.type;
       if (s.isStatic && statics.has(d)) { env.vars.set(d.name, statics.get(d)!); continue; }
-      if (OBJECT_TYPES.includes(s.type)) {
+      if (OBJECT_TYPES.includes(type)) {
         const args: number[] = [];
         for (const a of d.args ?? []) args.push(Number(yield* evaluate(a, env)));
-        if (s.type === 'IRsend' && args.length) host.irBegin('send', args[0]);
-        if (s.type === 'OLED' && (args[0] !== 128 || args[1] !== 64))
+        if (type === 'IRsend' && args.length) host.irBegin('send', args[0]);
+        if (type === 'OLED' && (args[0] !== 128 || args[1] !== 64))
           throw new SketchError('Simulator hanya punya OLED 128x64: tulis display(128, 64, &Wire, -1)', d.line);
         // layar yang dideklarasikan di dalam fungsi tetap layar yang sama tiap dipanggil
         let handle = screens.get(d);
         if (handle === undefined) {
-          handle = s.type === 'Servo' ? host.servoCreate() : s.type === 'DHT' || s.type === 'IRrecv' ? args[0]
-            : s.type === 'LCD' ? host.lcdCreate(args[0], args[1], args[2]) : s.type === 'OLED' ? host.oledCreate() : 0;
-          if (s.type === 'LCD' || s.type === 'OLED') screens.set(d, handle);
+          handle = type === 'Servo' ? host.servoCreate() : type === 'DHT' || type === 'IRrecv' ? args[0]
+            : type === 'LCD' ? host.lcdCreate(args[0], args[1], args[2]) : type === 'OLED' ? host.oledCreate() : 0;
+          if (type === 'LCD' || type === 'OLED') screens.set(d, handle);
         }
-        env.vars.set(d.name, { type: s.type, value: handle, isConst: true });
+        env.vars.set(d.name, { type, value: handle, isConst: true });
         continue;
       }
-      let value: Value = s.type === 'String' ? '' : 0;
-      if (d.size !== undefined) {
+      const struct = type.startsWith('@') ? type.slice(1) : null;
+      let value: Value = type === 'String' ? '' : 0;
+      if (d.size !== undefined && struct) {
+        const items = d.init?.k === 'list' ? d.init.items : [];
+        const size = d.size ? Number(yield* evaluate(d.size, env)) : items.length;
+        if (!(size >= 0 && size <= 256)) throw new SketchError('Array struct maksimal 256 isi', d.line);
+        const list: Value[] = [];
+        for (let i = 0; i < size; i++) list.push(yield* make(struct, undefined, items[i], env));
+        value = list;
+      } else if (d.size !== undefined) {
         const init = d.init ? yield* evaluate(d.init, env) : [];
         // char teks[] = "Halo";
-        const items = typeof init === 'string' && s.type === 'char' ? chars(init) : Array.isArray(init) ? init : [];
+        const items = typeof init === 'string' && type === 'char' ? chars(init) : Array.isArray(init) ? init : [];
         const size = d.size ? Number(yield* evaluate(d.size, env)) : items.length;
         const list = (v: Value | undefined): Value[] => (typeof v === 'string' ? chars(v) : Array.isArray(v) ? v : []);
         const width = d.size2 === undefined ? 1 : d.size2 ? Number(yield* evaluate(d.size2, env)) : Math.max(0, ...items.map((v) => list(v).length));
         if (!(size >= 0 && width >= 0 && size * width <= MAX_ARRAY)) throw new SketchError(`Ukuran array maksimal ${MAX_ARRAY}`, d.line);
         value = Array.from({ length: size }, (_, i) => d.size2 === undefined
-          ? convert(s.type, items[i] ?? 0)
-          : Array.from({ length: width }, (_, j) => convert(s.type === 'String' ? 'char' : s.type, list(items[i])[j] ?? 0)));
+          ? convert(type, items[i] ?? 0)
+          : Array.from({ length: width }, (_, j) => convert(type === 'String' ? 'char' : type, list(items[i])[j] ?? 0)));
+      } else if (struct) {
+        // anggota class yang konstruktornya butuh nilai baru dibuat oleh daftar di konstruktor
+        const later = !d.args && !d.init && program.classes.get(struct)!.ctor?.params.length;
+        value = later ? 0 : yield* make(struct, d.args, d.init, env);
       } else if (d.init) {
         const v = yield* evaluate(d.init, env);
-        value = s.type === 'String' ? format(v, d.init.type!) : convert(s.type, v);
+        value = type === 'String' ? format(v, d.init.type!) : convert(type, v);
       }
-      const slot = { type: s.type, value, isConst: s.isConst };
+      const slot = { type, value, isConst: s.isConst };
       env.vars.set(d.name, slot);
       if (s.isStatic) statics.set(d, slot);
     }
@@ -774,7 +717,7 @@ export function* execute(program: Program, host: Host): Run {
       case 'expr': yield* evaluate(s.e, env); return;
       case 'block': return yield* runList(s.body, child());
       case 'if':
-        if (yield* evaluate(s.c, env)) return yield* run(s.a, child());
+        if (truthy(yield* evaluate(s.c, env))) return yield* run(s.a, child());
         return s.b ? yield* run(s.b, child()) : undefined;
       case 'for': case 'while': case 'do': {
         const scope = child();
@@ -782,7 +725,7 @@ export function* execute(program: Program, host: Host): Run {
         let first = s.k === 'do';
         for (;;) {
           yield 0;
-          if (!first && s.c && !(yield* evaluate(s.c, scope))) break;
+          if (!first && s.c && !truthy(yield* evaluate(s.c, scope))) break;
           first = false;
           const sig = yield* run(s.body, { vars: new Map(), up: scope });
           if (sig?.s === 'break') break;

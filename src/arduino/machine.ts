@@ -11,6 +11,7 @@ const STEP_US = 5; // perkiraan waktu satu perintah (digitalWrite di Uno sekitar
 const MAX_STEPS = 20_000; // per panggilan step(), agar UI tidak macet
 const CAP_STEP_US = 2000; // langkah waktu pengisian kapasitor
 const FLASH_US = 150_000; // lama lampu pemancar/penerima IR berkedip
+const ISR_STEPS = 5_000; // fungsi interrupt yang lebih panjang dianggap macet
 const AXES = ['X', 'Y', 'Z'] as const;
 
 let deadline = Infinity;
@@ -66,6 +67,14 @@ export class Machine {
   private program: Run | null = null;
   private parts: Part[];
   private cache: Solution | null = null;
+  /** interrupt yang terpasang, per pin */
+  private isr = new Map<number, { mode: number; level: boolean; run: () => Run<unknown> }>();
+  private pending = new Set<number>();
+  private allowed = true;
+  private inIsr = false;
+  /** rangkaian berubah sejak tepi sinyal terakhir diperiksa */
+  private changed = false;
+  private isrDelayed = -Infinity;
 
   constructor(parts: Part[], code: string, board: BoardId = 'uno') {
     this.board = BOARDS[board];
@@ -78,7 +87,50 @@ export class Machine {
     if (parts !== this.parts) {
       this.integrate(); // muatan dihitung dengan rangkaian lama dulu
       this.parts = parts;
-      this.cache = null;
+      this.invalidate();
+      this.edges(); // tombol yang ditekan lalu dilepas sebelum step() tetap tercatat
+    }
+  }
+
+  private invalidate() {
+    this.cache = null;
+    this.changed = true;
+  }
+
+  private level(pin: number) {
+    return this.solution().volt(`ard:${this.board.pinName(pin)}`) > this.board.logic / 2;
+  }
+
+  /** catat pin ber-interrupt yang tegangannya baru berubah sesuai modenya */
+  private edges() {
+    if (!this.changed || !this.isr.size) return;
+    this.changed = false;
+    for (const [pin, isr] of this.isr) {
+      if (this.floating(pin)) { this.unsure.set(pin, this.time); continue; }
+      const level = this.level(pin);
+      if (level === isr.level) continue;
+      isr.level = level;
+      // 1 = CHANGE, 2 = FALLING, 3 = RISING
+      if (isr.mode === 1 || (isr.mode === 3) === level) this.pending.add(pin);
+    }
+  }
+
+  private interrupt() {
+    this.edges();
+    while (this.allowed && this.pending.size) {
+      const pin = this.pending.values().next().value!;
+      this.pending.delete(pin);
+      const isr = this.isr.get(pin);
+      if (!isr) continue;
+      const run = isr.run();
+      this.inIsr = true;
+      for (let steps = 0, r = run.next(); !r.done; steps++, r = run.next()) {
+        if (r.value > 0) this.isrDelayed = this.time;
+        if (steps > ISR_STEPS) throw new SketchError('Fungsi interrupt berjalan terlalu lama. Buat singkat: cukup ubah variabel, lalu olah di loop().', 0);
+        this.time += STEP_US;
+      }
+      this.inIsr = false;
+      this.edges();
     }
   }
 
@@ -103,7 +155,7 @@ export class Machine {
         } else this.charge.set(p.id, (this.charge.get(p.id) ?? 0) + (i * us) / (p.props.capacitance ?? 1000));
       }
       this.chargedAt += us;
-      this.cache = null;
+      this.invalidate();
     }
   }
 
@@ -128,15 +180,17 @@ export class Machine {
     const target = this.time + ms * 1000;
     let steps = 0;
     try {
-      while (this.program && this.time < target) {
+      while (!this.error && this.time < target) {
         if (Date.now() > deadline) throw new SketchError('Program terlalu berat untuk dinilai', 0);
+        this.interrupt(); // tetap jalan walau loop() sudah tidak berisi apa-apa
+        if (!this.program) break;
         if (this.wake > this.time) {
           this.time = Math.min(this.wake, target);
           this.expireTones();
           continue;
         }
         const r = this.program.next();
-        if (r.done) { this.program = null; break; }
+        if (r.done) { this.program = null; continue; }
         if (r.value > 0) {
           this.integrate();
           this.solution(); // keadaan sebelum jeda harus dihitung (LED bisa putus)
@@ -226,6 +280,8 @@ export class Machine {
   hints(): string[] {
     const ir = this.ir.receive !== null || this.ir.sending;
     const floating = this.floatingHints();
+    if (this.time - this.isrDelayed < 3_000_000)
+      floating.push('delay() di dalam fungsi interrupt tidak bekerja, sama seperti di Arduino asli. Pindahkan ke loop().');
     if (this.time - this.spiked < 3_000_000)
       floating.push('Lonjakan tegangan tinggi di induktor saat arusnya diputus. Di alat asli bisa merusak transistor: pasang dioda paralel dengan garisnya ke sisi +.');
     const ready = this.lcds.some((o) => o.ready) || this.oleds.some((o) => o.ready);
@@ -428,7 +484,7 @@ export class Machine {
     if ((Object.keys(patch) as (keyof PinState)[]).every((k) => cur[k] === patch[k])) return;
     this.integrate();
     this.pins = this.pins.map((p, i) => (i === pin ? { ...p, ...patch } : p));
-    this.cache = null;
+    this.invalidate();
   }
 
   private host(): Host {
@@ -565,6 +621,24 @@ export class Machine {
         this.deliver(raw);
       },
       mpu: (method) => this.gyro(method),
+      attach: (num, mode, run) => {
+        const pin = board.interrupts ? board.interrupts[num] : num;
+        if (pin === undefined) throw new SketchError(`Nomor interrupt ${num} tidak ada di ${board.name}. Tulis attachInterrupt(digitalPinToInterrupt(${label(board.interrupts![0]).replace(/\D/g, '')}), ...).`, 0);
+        if (mode !== 1 && mode !== 2 && mode !== 3) throw new SketchError('Mode interrupt yang didukung: RISING, FALLING, atau CHANGE', 0);
+        this.isr.set(valid(pin), { mode, run, level: this.level(pin) });
+      },
+      detach: (num) => {
+        const pin = board.interrupts ? board.interrupts[num] : num;
+        this.isr.delete(pin!);
+        this.pending.delete(pin!);
+      },
+      interruptNumber: (pin) => {
+        if (!board.interrupts) return valid(pin);
+        const num = board.interrupts.indexOf(pin);
+        if (num < 0) throw new SketchError(`${label(valid(pin))} tidak bisa dipakai untuk interrupt di ${board.name}. Pakai ${board.interrupts.map(label).join(' atau ')}.`, 0);
+        return num;
+      },
+      interrupts: (on) => { this.allowed = on; },
     };
   }
 }

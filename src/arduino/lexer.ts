@@ -9,7 +9,7 @@ export class SketchError extends Error {
 export interface Token { t: 'num' | 'str' | 'char' | 'id' | 'op' | 'eof'; v: string; line: number }
 
 const OPS = [
-  '<<=', '>>=', '++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '==', '!=', '<=', '>=', '&&', '||', '<<', '>>',
+  '<<=', '>>=', '->', '++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '==', '!=', '<=', '>=', '&&', '||', '<<', '>>',
   '+', '-', '*', '/', '%', '=', '<', '>', '!', '&', '|', '^', '~', '?', ':', ';', ',', '.', '(', ')', '{', '}', '[', ']',
 ];
 const ESC: Record<string, string> = { n: '\n', t: '\t', r: '\r', '0': '\0' };
@@ -93,7 +93,7 @@ export function lex(source: string, includes: Set<string> = new Set()): Token[] 
     });
 
   const out = expand(scan(code, 1), 0)
-    .filter((tk) => !(tk.t === 'id' && tk.v === 'PROGMEM'))
+    .filter((tk) => !(tk.t === 'id' && ['PROGMEM', 'IRAM_ATTR', 'ICACHE_RAM_ATTR'].includes(tk.v)))
     // tulisan biner gaya Arduino: B00100
     .map((tk): Token => (tk.t === 'id' && /^B[01]{1,8}$/.test(tk.v) ? { ...tk, t: 'num', v: `0b${tk.v.slice(1)}` } : tk));
   out.push({ t: 'eof', v: '', line: out.length ? out[out.length - 1].line : 1 });

@@ -28,6 +28,8 @@ export interface BoardSpec {
   analogChannels?: number[];
   /** tidak punya Serial Monitor */
   noSerial?: boolean;
+  /** pin yang bisa dipakai attachInterrupt, urut nomor interrupt-nya; kosong = semua pin */
+  interrupts?: number[];
   /** nama kaki untuk I2C */
   sda: string;
   scl: string;
@@ -181,29 +183,29 @@ const PICO_IO = [...range(0, 22), 25, 26, 27, 28];
 export const BOARDS: Record<BoardId, BoardSpec> = {
   uno: {
     id: 'uno', name: 'Arduino Uno', short: 'Uno', host: 'Arduino', logic: 5, adcMax: 1023, pinCount: 20,
-    io: range(0, 19), pwm: [3, 5, 6, 9, 10, 11], analog: range(14, 19), inputOnly: [], analogAlias: [14, 8], sda: 'A4', scl: 'A5', ledBuiltin: 13,
+    io: range(0, 19), pwm: [3, 5, 6, 9, 10, 11], analog: range(14, 19), inputOnly: [], interrupts: [2, 3], analogAlias: [14, 8], sda: 'A4', scl: 'A5', ledBuiltin: 13,
     constants: {}, wideInt: false, pinName: avrName, pinLabel: plain, body: UNO_BODY, pins: unoPins(),
   },
   nano: {
     id: 'nano', name: 'Arduino Nano', short: 'Nano', host: 'Arduino', logic: 5, adcMax: 1023, pinCount: 22,
-    io: range(0, 21), pwm: [3, 5, 6, 9, 10, 11], analog: range(14, 21), inputOnly: [20, 21], analogAlias: [14, 8], sda: 'A4', scl: 'A5', ledBuiltin: 13,
+    io: range(0, 21), pwm: [3, 5, 6, 9, 10, 11], analog: range(14, 21), inputOnly: [20, 21], interrupts: [2, 3], analogAlias: [14, 8], sda: 'A4', scl: 'A5', ledBuiltin: 13,
     constants: {}, wideInt: false, pinName: avrName, pinLabel: plain, body: SMALL_BODY, pins: NANO_PINS,
   },
   mega: {
     id: 'mega', name: 'Arduino Mega 2560', short: 'Mega', host: 'Arduino', logic: 5, adcMax: 1023, pinCount: 70,
-    io: range(0, 69), pwm: [...range(2, 13), 44, 45, 46], analog: range(54, 69), inputOnly: [], analogAlias: [54, 16], sda: 'D20', scl: 'D21', ledBuiltin: 13,
+    io: range(0, 69), pwm: [...range(2, 13), 44, 45, 46], analog: range(54, 69), inputOnly: [], interrupts: [2, 3, 21, 20, 19, 18], analogAlias: [54, 16], sda: 'D20', scl: 'D21', ledBuiltin: 13,
     constants: Object.fromEntries(range(0, 15).map((a) => [`A${a}`, 54 + a])), wideInt: false,
     pinName: (n) => (n < 54 ? `D${n}` : `A${n - 54}`), pinLabel: plain, body: MEGA_BODY, pins: megaPins(),
   },
   leonardo: {
     id: 'leonardo', name: 'Arduino Leonardo', short: 'Leonardo', host: 'Arduino', logic: 5, adcMax: 1023, pinCount: 26,
-    io: [...range(0, 13), ...range(18, 23)], pwm: [3, 5, 6, 9, 10, 11, 13], analog: range(18, 23), inputOnly: [], analogAlias: [18, 6], sda: 'D2', scl: 'D3', ledBuiltin: 13,
+    io: [...range(0, 13), ...range(18, 23)], pwm: [3, 5, 6, 9, 10, 11, 13], analog: range(18, 23), inputOnly: [], interrupts: [3, 2, 0, 1, 7], analogAlias: [18, 6], sda: 'D2', scl: 'D3', ledBuiltin: 13,
     constants: { A0: 18, A1: 19, A2: 20, A3: 21, A4: 22, A5: 23, A6: 24, A7: 25 }, wideInt: false,
     pinName: (n) => (n < 18 ? `D${n}` : `A${n - 18}`), pinLabel: plain, body: UNO_BODY, pins: unoPins(),
   },
   attiny85: {
     id: 'attiny85', name: 'ATtiny85 Digispark', short: 'ATtiny85', host: 'Digispark', logic: 5, adcMax: 1023, pinCount: 6,
-    io: range(0, 5), pwm: [0, 1, 4], analog: [2, 3, 4, 5], inputOnly: [], analogChannels: [5, 2, 4, 3], sda: 'D0', scl: 'D2', ledBuiltin: 1, noSerial: true,
+    io: range(0, 5), pwm: [0, 1, 4], analog: [2, 3, 4, 5], inputOnly: [], interrupts: [2], analogChannels: [5, 2, 4, 3], sda: 'D0', scl: 'D2', ledBuiltin: 1, noSerial: true,
     constants: { LED_BUILTIN: 1, A0: 0, A1: 1, A2: 2, A3: 3, ...Object.fromEntries(range(0, 5).map((n) => [`PB${n}`, n])) },
     wideInt: false, pinName: gpioName, pinLabel: (n) => plain(n).replace(/^D(\d)$/, 'P$1'), body: TINY_BODY, pins: TINY_PINS,
   },
