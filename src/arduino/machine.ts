@@ -6,6 +6,7 @@ import { blankOled, Lcd, Oled, type Screen } from './display.js';
 import { compile, execute, type Host, type Run } from './interpreter.js';
 import { necFrame } from './ir.js';
 import { SketchError } from './lexer.js';
+import { AP_IP, Wifi, type WebResponse } from './esp.js';
 
 const STEP_US = 5; // perkiraan waktu satu perintah (digitalWrite di Uno sekitar 4 µs)
 const MAX_STEPS = 20_000; // per panggilan step(), agar UI tidak macet
@@ -13,6 +14,9 @@ const CAP_STEP_US = 2000; // langkah waktu pengisian kapasitor
 const FLASH_US = 150_000; // lama lampu pemancar/penerima IR berkedip
 const ISR_STEPS = 5_000; // fungsi interrupt yang lebih panjang dianggap macet
 const AXES = ['X', 'Y', 'Z'] as const;
+const WIFI_BOARDS: BoardId[] = ['esp32', 'esp32c3', 'nodemcu', 'd1mini'];
+/** kaki sentuh bawaan ESP32 */
+const TOUCH_PINS = [4, 2, 15, 13, 12, 14, 27, 33, 32];
 
 let deadline = Infinity;
 /** Batas waktu nyata untuk penilaian di server. job harus sinkron. */
@@ -35,6 +39,14 @@ function noise(pin: number, slot: number) {
   let h = Math.imul(pin + 1, 0x9e3779b1) ^ Math.imul(slot + 7, 0x5f356495);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   return (h ^ (h >>> 13)) >>> 0;
+}
+
+/** perangkat di luar rangkaian yang dipakai program: sentuhan, HP Bluetooth, dan browser */
+export interface Virtual {
+  serialInput: boolean;
+  touch: { pin: number; label: string; on: boolean }[];
+  bluetooth: { name: string; log: string } | null;
+  web: { address: string | null; loading: boolean; response: WebResponse | null } | null;
 }
 
 export class Machine {
@@ -75,12 +87,64 @@ export class Machine {
   /** rangkaian berubah sejak tepi sinyal terakhir diperiksa */
   private changed = false;
   private isrDelayed = -Infinity;
+  private inputs = { serial: [] as number[], bt: [] as number[] };
+  private readsSerial = false;
+  private bt: { name: string; log: string } | null = null;
+  private wifi = new Wifi();
+  private touchPins = new Set<number>();
+  private touched = new Set<number>();
+  private ledcPins = new Map<number, { freq: number; bits: number; channel: number | null }>();
+  private ledcChannels = new Map<number, { freq: number; bits: number }>();
 
   constructor(parts: Part[], code: string, board: BoardId = 'uno') {
     this.board = BOARDS[board];
     this.pins = defaultPins(this.board.pinCount);
     this.parts = parts;
-    this.program = execute(compile(code, this.board.constants), this.host());
+    const program = compile(code, this.board.constants);
+    this.checkLibraries(program.includes);
+    this.program = execute(program, this.host());
+  }
+
+  private checkLibraries(includes: ReadonlySet<string>) {
+    const { id, name } = this.board;
+    const fail = (message: string) => { throw new SketchError(message, 0); };
+    if (includes.has('BluetoothSerial.h') && id !== 'esp32')
+      fail(id === 'esp32c3' ? 'ESP32-C3 hanya punya BLE, yang belum disimulasikan. Pakai board ESP32 DevKit.' : `${name} tidak punya Bluetooth. Pilih board ESP32 DevKit.`);
+    const esp32 = includes.has('WiFi.h') || includes.has('WebServer.h');
+    const esp8266 = includes.has('ESP8266WiFi.h') || includes.has('ESP8266WebServer.h');
+    if (!esp32 && !esp8266) return;
+    if (!WIFI_BOARDS.includes(id)) fail(`${name} tidak punya WiFi. Pilih board ESP32 atau NodeMCU.`);
+    const is8266 = id === 'nodemcu' || id === 'd1mini';
+    if (is8266 && esp32) fail(`Untuk ${name} pakai <ESP8266WiFi.h> dan <ESP8266WebServer.h>.`);
+    if (!is8266 && esp8266) fail(`Untuk ${name} pakai <WiFi.h> dan <WebServer.h>.`);
+  }
+
+  /** teks yang diketik pengguna di Serial Monitor atau HP virtual, diakhiri baris baru */
+  send(port: 'serial' | 'bt', text: string) {
+    const queue = this.inputs[port], line = text.slice(0, 200);
+    const bytes = [...`${line}\n`].map((c) => c.charCodeAt(0) & 255);
+    queue.push(...bytes.slice(0, Math.max(0, 1000 - queue.length)));
+    if (port === 'bt' && this.bt) this.bt.log = `${this.bt.log}> ${line}\n`.slice(-2000);
+  }
+
+  touch(pin: number, on: boolean) {
+    if (on) this.touched.add(pin);
+    else this.touched.delete(pin);
+  }
+
+  /** buka alamat di browser virtual */
+  browse(url: string, method = 1) {
+    if (this.wifi.server && this.wifi.address(this.time)) this.wifi.open(url, this.time, method);
+  }
+
+  virtual(): Virtual {
+    const { wifi } = this;
+    return {
+      serialInput: this.readsSerial,
+      touch: [...this.touchPins].map((pin) => ({ pin, label: this.board.pinLabel(this.board.pinName(pin)), on: this.touched.has(pin) })),
+      bluetooth: this.bt && { ...this.bt },
+      web: wifi.server && { address: wifi.address(this.time), loading: wifi.request !== null, response: wifi.response },
+    };
   }
 
   setParts(parts: Part[]) {
@@ -216,10 +280,23 @@ export class Machine {
     for (const p of this.parts) {
       if (p.type !== 'servo' || !sol.powered.has(p.id)) continue;
       const signal = sol.net(p.pins[0]);
+      const pulsed = this.ledcAngle(sol, signal);
+      if (pulsed !== null) { this.angles.set(p.id, pulsed); continue; }
       const servo = this.servos.find((s) => s.pin !== null && sol.net(`ard:${this.board.pinName(s.pin)}`) === signal);
       if (servo) this.angles.set(p.id, servo.angle);
       else if (!this.angles.has(p.id)) this.angles.set(p.id, 90);
     }
+  }
+
+  /** sudut servo yang digerakkan dengan ledc 50 Hz: pulsa 0,5–2,5 ms */
+  private ledcAngle(sol: Solution, signal: string): number | null {
+    for (const [pin, { freq }] of this.ledcPins) {
+      const duty = this.pins[pin].pwm;
+      if (duty === null || freq < 40 || freq > 100 || sol.net(`ard:${this.board.pinName(pin)}`) !== signal) continue;
+      const us = (duty / freq) * 1e6;
+      if (us >= 400 && us <= 2600) return Math.round(Math.max(0, Math.min(180, ((us - 500) / 2000) * 180)));
+    }
+    return null;
   }
 
   /** apakah SDA dan SCL sebuah layar tersambung ke pin I2C yang benar */
@@ -280,6 +357,10 @@ export class Machine {
   hints(): string[] {
     const ir = this.ir.receive !== null || this.ir.sending;
     const floating = this.floatingHints();
+    if (this.wifi.request && this.time - this.wifi.requestedAt > 3_000_000 && this.wifi.address(this.time))
+      floating.push('Browser masih menunggu: panggil server.handleClient() di loop(), dan hindari delay() yang panjang.');
+    if (this.wifi.server && !this.wifi.address(this.time) && this.time > 3_000_000)
+      floating.push('Web server belum bisa dibuka: hubungkan dulu dengan WiFi.begin() atau WiFi.softAP().');
     if (this.time - this.isrDelayed < 3_000_000)
       floating.push('delay() di dalam fungsi interrupt tidak bekerja, sama seperti di Arduino asli. Pindahkan ke loop().');
     if (this.time - this.spiked < 3_000_000)
@@ -479,12 +560,59 @@ export class Machine {
     if (this.pins[pin].tone !== null) this.update(pin, { tone: null, pwm: null, value: 0 });
   }
 
-  private update(pin: number, patch: Partial<PinState>) {
+  private update(pin: number, change: Partial<PinState>) {
     const cur = this.pins[pin];
-    if ((Object.keys(patch) as (keyof PinState)[]).every((k) => cur[k] === patch[k])) return;
+    const patch: Partial<PinState> = { dac: null, ...change }; // perintah keluaran lain mematikan DAC
+    if ((Object.keys(patch) as (keyof PinState)[]).every((k) => (cur[k] ?? null) === patch[k])) return;
     this.integrate();
     this.pins = this.pins.map((p, i) => (i === pin ? { ...p, ...patch } : p));
     this.invalidate();
+  }
+
+  private ledc(method: string, args: number[], output: (pin: number) => number): number {
+    const { id, name } = this.board;
+    if (id !== 'esp32' && id !== 'esp32c3') throw new SketchError(`${method}() hanya ada di ESP32. ${name} memakai analogWrite().`, 0);
+    const [first, second = 0, third = 0, fourth = 0] = args;
+    const bits = (b: number) => Math.max(1, Math.min(16, Math.trunc(b)));
+    /** pin yang dituju: lewat channel (cara lama) atau langsung (cara baru) */
+    const targets = () => {
+      if (this.ledcChannels.has(first)) return [...this.ledcPins].filter(([, c]) => c.channel === first).map(([pin]) => pin);
+      if (!this.ledcPins.has(first)) throw new SketchError(`Panggil ledcAttach(${first}, frekuensi, resolusi) dulu di setup()`, 0);
+      return [first];
+    };
+    const set = (pin: number, duty: number, tone: number | null) => {
+      if (duty <= 0 || duty >= 1) this.update(pin, { mode: 'OUTPUT', pwm: null, tone: null, value: duty >= 1 ? 1 : 0 });
+      else this.update(pin, { mode: 'OUTPUT', pwm: duty, tone });
+    };
+    switch (method) {
+      case 'ledcAttach': case 'ledcAttachChannel':
+        this.ledcPins.set(output(first), { freq: second, bits: bits(third), channel: method === 'ledcAttach' ? null : fourth });
+        if (method === 'ledcAttachChannel') this.ledcChannels.set(fourth, { freq: second, bits: bits(third) });
+        set(first, 0, null);
+        return 1;
+      case 'ledcSetup': this.ledcChannels.set(first, { freq: second, bits: bits(third) }); return second;
+      case 'ledcAttachPin': {
+        const channel = this.ledcChannels.get(second);
+        if (!channel) throw new SketchError(`Panggil ledcSetup(${second}, frekuensi, resolusi) sebelum ledcAttachPin()`, 0);
+        this.ledcPins.set(output(first), { ...channel, channel: second });
+        set(first, 0, null);
+        return 0;
+      }
+      case 'ledcWrite':
+        for (const pin of targets()) {
+          const max = 2 ** this.ledcPins.get(pin)!.bits - 1;
+          set(pin, Math.max(0, Math.min(max, second)) / max, null);
+        }
+        this.moveServos();
+        return 0;
+      case 'ledcWriteTone':
+        for (const pin of targets()) set(pin, second > 0 ? 0.5 : 0, second > 0 ? second : null);
+        return second;
+      default:
+        this.update(output(first), { pwm: null, tone: null, value: 0 });
+        this.ledcPins.delete(first);
+        return 0;
+    }
   }
 
   private host(): Host {
@@ -639,6 +767,47 @@ export class Machine {
         return num;
       },
       interrupts: (on) => { this.allowed = on; },
+      input: (port) => {
+        if (port === 'serial') this.readsSerial = true;
+        return this.inputs[port];
+      },
+      btBegin: (name) => { this.bt = { name: name.slice(0, 40), log: this.bt?.log ?? '' }; },
+      btPrint: (text) => {
+        if (!this.bt) throw new SketchError('Panggil SerialBT.begin("nama") dulu di setup()', 0);
+        this.bt.log = (this.bt.log + text).slice(-2000);
+      },
+      ledc: (method, args) => this.ledc(method, args, output),
+      dacWrite: (p, value) => {
+        if (board.id !== 'esp32' || (p !== 25 && p !== 26)) throw new SketchError('dacWrite() hanya ada di ESP32 DevKit pada GPIO25 dan GPIO26', 0);
+        const duty = Math.max(0, Math.min(255, Math.trunc(value))) / 255;
+        this.update(p, { mode: 'OUTPUT', pwm: null, tone: null, value: duty >= 0.5 ? 1 : 0, dac: duty });
+      },
+      touchRead: (p) => {
+        if (board.id !== 'esp32') throw new SketchError(`${board.name} tidak punya sensor sentuh. Pilih board ESP32 DevKit.`, 0);
+        if (!TOUCH_PINS.includes(p)) throw new SketchError(`${label(valid(p))} bukan kaki sentuh. Pakai ${TOUCH_PINS.map(label).join(', ')}.`, 0);
+        this.touchPins.add(p);
+        return (this.touched.has(p) ? 10 : 70) + (noise(p, Math.floor(this.time / 50_000)) % 4);
+      },
+      wifi: (method, text) => {
+        const wifi = this.wifi;
+        switch (method) {
+          case 'begin': wifi.begin(text, this.time); return 0;
+          case 'status': return wifi.connected(this.time) ? 3 : 6;
+          case 'localIP': return wifi.connected(this.time) ? wifi.address(this.time)! : '0.0.0.0';
+          case 'softAP': wifi.ap = text; return 1;
+          case 'softAPIP': return AP_IP;
+          case 'disconnect': wifi.disconnect(); return 0;
+          case 'RSSI': return wifi.connected(this.time) ? -55 : 0;
+          case 'SSID': return wifi.ssid;
+          default: return 0;
+        }
+      },
+      webBegin: (port) => {
+        this.wifi.server = { port, redirects: 0 };
+        this.wifi.open('/', this.time); // halaman utama langsung terbuka begitu server siap
+      },
+      webNext: () => (this.wifi.address(this.time) ? this.wifi.request : null),
+      webReply: (status, type, body, location) => this.wifi.reply(status, type, body, location, this.time),
     };
   }
 }

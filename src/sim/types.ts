@@ -137,6 +137,8 @@ export interface PinState {
   /** duty 0..1 bila analogWrite/tone aktif */
   pwm: number | null;
   tone: number | null;
+  /** tegangan keluaran DAC sebagai bagian dari tegangan logika */
+  dac?: number | null;
 }
 
 export const LED_VF: Record<LedColor, number> = { merah: 1.9, kuning: 2.0, hijau: 2.1, biru: 3.0 };

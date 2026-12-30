@@ -145,8 +145,8 @@ describe('board', () => {
     expect([...good.screens().values()][0].lines[0].trim()).toBe('Halo');
     expect(machine(lcd('ard:D22', 'ard:D21'), code, 'esp32').hints()[0]).toContain('GPIO21');
   });
-  it('WiFi ditolak dengan jelas', () => {
-    expect(() => machine([], `#include <WiFi.h>\n${EMPTY_SKETCH}`, 'esp32')).toThrow(/WiFi/);
+  it('BLE ditolak dengan jelas', () => {
+    expect(() => machine([], `#include <BLEDevice.h>\n${EMPTY_SKETCH}`, 'esp32')).toThrow('BLE belum');
   });
   it('file menyimpan board; file lama dianggap Uno; kaki diperiksa sesuai board', () => {
     const parts = [w('a', 'ard:D34', 'b:a1')];

@@ -104,7 +104,7 @@ describe('ciri tiap papan baru', () => {
     expect(describePin('ard:PB7', 'bluepill')).toBe('STM32 PB7');
     expect(() => run('bluepill', [], sketch('pinMode(PA13, OUTPUT);'))).toThrow(/tidak ada/);
   });
-  it('WiFi ESP8266 ditolak dengan jelas', () => {
-    expect(() => run('nodemcu', [], `#include <ESP8266WiFi.h>\n${sketch('')}`)).toThrow(/WiFi/);
+  it('library WiFi milik ESP32 ditolak di NodeMCU', () => {
+    expect(() => run('nodemcu', [], `#include <WiFi.h>\n${sketch('')}`)).toThrow('ESP8266WiFi.h');
   });
 });

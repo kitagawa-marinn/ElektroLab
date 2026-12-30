@@ -409,3 +409,14 @@ abbr { text-decoration: none; }
 .tray > .inspector .remote { max-width: none; padding: 5px; }
 .inspector .options { flex-wrap: wrap; }
 .options input[type='color'] { width: 34px; height: 26px; padding: 0; border: 0; background: none; }
+
+/* perangkat virtual di bawah Serial Monitor */
+.devices { display: flex; flex-direction: column; gap: 8px; }
+.devices:empty { display: none; }
+.devices h3 { margin: 4px 0 0; }
+.send { display: flex; gap: 6px; align-items: center; }
+.send input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: #fff; font: inherit; }
+.address span { font-size: 13px; color: var(--muted); }
+.devices iframe { flex: none; width: 100%; height: 280px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.touch { display: flex; flex-wrap: wrap; gap: 6px; }
+.touch button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }

@@ -12,6 +12,8 @@ tulis sketch, lalu lihat hasilnya. Simulasi berjalan di browser; akun kelas mema
   magnet Hall, motor gearbox, driver motor L298N, penerima dan pemancar IR, sensor warna TCS3200,
   gyroscope MPU6050, LCD 20x4 I2C, sensor sentuh, garis, getar, hujan, dan joystick.
 - 16 misi dengan penilaian otomatis dan meja bebas.
+- Perangkat virtual: masukan Serial Monitor, sentuhan kaki ESP32, HP Bluetooth, dan browser untuk
+  membuka web server buatan sendiri.
 - Ekspor dan impor rangkaian beserta kodenya sebagai file JSON.
 - Akun siswa (kode kelas, nama, PIN) dan rekap nilai untuk guru, bisa diunduh sebagai CSV.
 
@@ -70,7 +72,8 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
   `switch`, `enum`, `struct`, `class` sederhana, pointer, referensi `&`, `attachInterrupt`, `String` dasar,
   `Serial`, `tone`, `millis`, `map`, `random`, `pulseIn`, serta `Servo`, `LiquidCrystal_I2C`, `DHT`,
   `Adafruit_SSD1306`, `IRremote`, `MPU6050_light`, dan `Wire` (termasuk pemindai alamat I2C dan membaca
-  register MPU6050). Belum ada library lain.
+  register MPU6050). Untuk ESP: `ledc`, `dacWrite`, `touchRead`, `BluetoothSerial`, `WiFi`, dan `WebServer`
+  atau `ESP8266WebServer`. Belum ada library lain.
 - Belum didukung: pewarisan class, lebih dari satu konstruktor atau fungsi bernama sama, nilai bawaan
   parameter, `new`/`delete`, dan pointer ke fungsi. `char *` diperlakukan sebagai `String`.
 - Interrupt mengenal `RISING`, `FALLING`, dan `CHANGE` (mode `LOW` belum). Pin-nya mengikuti papan asli,
@@ -80,7 +83,9 @@ dan fungsi `check`. Tes otomatis memastikan `solution` lulus dan papan kosong ti
 - Transistor (NPN dan PNP), MOSFET kanal N, dan dioda memakai model sederhana; motor dianggap hambatan 40 Ω tanpa tegangan balik,
   sehingga lonjakan tegangan saat dimatikan tidak disimulasikan.
 - ATtiny85 tidak punya Serial Monitor. Leonardo tidak bisa menjadi keyboard atau mouse USB di simulator.
-- ESP32, ESP8266, STM32, dan Pico: WiFi, Bluetooth, DAC, sensor sentuh, `ledc`, dan PIO belum didukung.
+- WiFi dan Bluetooth hanya tiruan di dalam browser: tidak ada jaringan sungguhan, sehingga HTTP client,
+  MQTT, Blynk, dan layanan internet belum bisa. BLE, WebSocket, dan PIO belum didukung. JavaScript di halaman
+  web buatan siswa tidak dijalankan; tautan, tombol `location.href`, form, dan `meta refresh` bekerja.
 - Modul disederhanakan: sensor gas, tanah, suara, dan level air hanya keluaran analog (suara dianggap
   tingkat yang tetap, bukan gelombang); sensor halangan, api, dan magnet hanya keluaran digital (LOW saat
   mendeteksi); LCD dan MPU6050 di pin I2C

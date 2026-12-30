@@ -12,6 +12,7 @@ export const CONSTANTS: Record<string, [number, Type]> = {
   WHITE: [1, 'int'], BLACK: [0, 'int'], INVERSE: [2, 'int'], SSD1306_WHITE: [1, 'int'], SSD1306_BLACK: [0, 'int'], SSD1306_INVERSE: [2, 'int'],
   SSD1306_SWITCHCAPVCC: [2, 'int'], SSD1306_EXTERNALVCC: [1, 'int'],
   RISING: [3, 'int'], FALLING: [2, 'int'], CHANGE: [1, 'int'], NULL: [0, 'int'], nullptr: [0, 'int'],
+  WL_CONNECTED: [3, 'int'], WL_DISCONNECTED: [6, 'int'], WIFI_STA: [1, 'int'], WIFI_AP: [2, 'int'], HTTP_GET: [1, 'int'], HTTP_POST: [3, 'int'],
   ENABLE_LED_FEEDBACK: [1, 'bool'], DISABLE_LED_FEEDBACK: [0, 'bool'], IRDATA_FLAGS_IS_REPEAT: [1, 'int'],
 };
 
@@ -29,7 +30,16 @@ export const BUILTINS: Record<string, [number, number, Type]> = {
   min: [2, 2, 'int'], max: [2, 2, 'int'], abs: [1, 1, 'int'], random: [1, 2, 'long'], randomSeed: [1, 1, 'void'],
   sqrt: [1, 1, 'float'], pow: [2, 2, 'float'], round: [1, 1, 'long'],
   isnan: [1, 1, 'bool'], pulseIn: [2, 3, 'long'], F: [1, 1, 'String'],
-  'Serial.begin': [1, 1, 'void'], 'Serial.print': [1, 2, 'void'], 'Serial.println': [0, 2, 'void'],
+  'Serial.begin': [1, 1, 'void'], 'Serial.print': [1, 2, 'void'], 'Serial.println': [0, 2, 'void'], 'Serial.printf': [1, 12, 'void'],
+  'Serial.available': [0, 0, 'int'], 'Serial.read': [0, 0, 'int'], 'Serial.peek': [0, 0, 'int'], 'Serial.write': [1, 1, 'void'],
+  'Serial.readString': [0, 0, 'String'], 'Serial.readStringUntil': [1, 1, 'String'], 'Serial.parseInt': [0, 0, 'long'],
+  'Serial.parseFloat': [0, 0, 'float'], 'Serial.flush': [0, 0, 'void'], 'Serial.setTimeout': [1, 1, 'void'],
+  ledcAttach: [3, 3, 'bool'], ledcAttachChannel: [4, 4, 'bool'], ledcSetup: [3, 3, 'float'], ledcAttachPin: [2, 2, 'void'],
+  ledcWrite: [2, 2, 'void'], ledcWriteTone: [2, 2, 'float'], ledcDetach: [1, 1, 'void'], ledcDetachPin: [1, 1, 'void'],
+  dacWrite: [2, 2, 'void'], touchRead: [1, 1, 'int'],
+  'WiFi.begin': [1, 2, 'void'], 'WiFi.mode': [1, 1, 'void'], 'WiFi.status': [0, 0, 'int'], 'WiFi.localIP': [0, 0, 'String'],
+  'WiFi.softAP': [1, 2, 'bool'], 'WiFi.softAPIP': [0, 0, 'String'], 'WiFi.disconnect': [0, 1, 'void'],
+  'WiFi.RSSI': [0, 0, 'int'], 'WiFi.SSID': [0, 0, 'String'], 'WiFi.setHostname': [1, 1, 'void'],
   'Wire.begin': [0, 3, 'void'], 'Wire.setClock': [1, 1, 'void'], 'Wire.beginTransmission': [1, 1, 'void'],
   'Wire.write': [1, 2, 'int'], 'Wire.endTransmission': [0, 1, 'byte'], 'Wire.requestFrom': [2, 3, 'byte'],
   'Wire.available': [0, 0, 'int'], 'Wire.read': [0, 0, 'int'],
@@ -47,7 +57,7 @@ export const BUILTINS: Record<string, [number, number, Type]> = {
 export const STRING_METHODS: Record<string, [number, number, Type]> = {
   length: [0, 0, 'int'], charAt: [1, 1, 'char'], substring: [1, 2, 'String'], indexOf: [1, 2, 'int'], lastIndexOf: [1, 1, 'int'],
   equals: [1, 1, 'bool'], equalsIgnoreCase: [1, 1, 'bool'], startsWith: [1, 1, 'bool'], endsWith: [1, 1, 'bool'],
-  toInt: [0, 0, 'long'], toFloat: [0, 0, 'float'], c_str: [0, 0, 'String'],
+  toInt: [0, 0, 'long'], toFloat: [0, 0, 'float'], c_str: [0, 0, 'String'], toString: [0, 0, 'String'] as [number, number, Type],
   // yang berikut mengubah String-nya sendiri
   concat: [1, 1, 'void'], toUpperCase: [0, 0, 'void'], toLowerCase: [0, 0, 'void'], trim: [0, 0, 'void'], replace: [2, 2, 'void'],
 };
@@ -76,6 +86,15 @@ export const METHODS: Record<string, Record<string, [number, number, Type]>> = {
   DHT: { begin: [0, 1, 'void'], readTemperature: [0, 1, 'float'], readHumidity: [0, 0, 'float'] },
   IRrecv: { enableIRIn: [0, 0, 'void'], decode: [0, 1, 'bool'], resume: [0, 0, 'void'], blink13: [0, 1, 'void'] },
   IRsend: { begin: [0, 2, 'void'], sendNEC: [2, 3, 'void'] },
+  BT: {
+    begin: [0, 2, 'bool'], end: [0, 0, 'void'], hasClient: [0, 0, 'bool'], print: [1, 2, 'void'], println: [0, 2, 'void'], write: [1, 1, 'void'],
+    available: [0, 0, 'int'], read: [0, 0, 'int'], peek: [0, 0, 'int'], readString: [0, 0, 'String'], readStringUntil: [1, 1, 'String'],
+    parseInt: [0, 0, 'long'], parseFloat: [0, 0, 'float'], flush: [0, 0, 'void'], setTimeout: [1, 1, 'void'],
+  },
+  Web: {
+    begin: [0, 1, 'void'], on: [2, 3, 'void'], onNotFound: [1, 1, 'void'], handleClient: [0, 0, 'void'], send: [1, 3, 'void'],
+    arg: [1, 1, 'String'], hasArg: [1, 1, 'bool'], uri: [0, 0, 'String'], sendHeader: [2, 3, 'void'], stop: [0, 0, 'void'], close: [0, 0, 'void'],
+  },
   IRResults: {},
   MPU: {
     begin: [0, 2, 'byte'], calcOffsets: [0, 2, 'void'], calcGyroOffsets: [0, 1, 'void'], calcAccOffsets: [0, 0, 'void'], update: [0, 0, 'void'],
@@ -89,6 +108,7 @@ export const LIBRARY: Record<string, [string[], number, number]> = {
   Servo: [['Servo.h', 'ESP32Servo.h'], 0, 0], LCD: [['LiquidCrystal_I2C.h'], 3, 3], DHT: [['DHT.h'], 2, 2], OLED: [['Adafruit_SSD1306.h'], 2, 4],
   IRrecv: [['IRremote.h', 'IRremote.hpp'], 1, 1], IRsend: [['IRremote.h', 'IRremote.hpp'], 0, 1],
   IRResults: [['IRremote.h', 'IRremote.hpp'], 0, 0], MPU: [['MPU6050_light.h'], 1, 1],
+  BT: [['BluetoothSerial.h'], 0, 0], Web: [['WebServer.h', 'ESP8266WebServer.h'], 0, 1],
 };
 
 
@@ -204,7 +224,13 @@ export function check(program: Program, board: Record<string, number>) {
       return m[2];
     }
     if (object && OBJECT_TYPES.includes(object.type)) {
-      e.args.forEach(expr);
+      const handler = object.type === 'Web' && (name === 'on' || name === 'onNotFound') ? e.args[e.args.length - 1] : undefined;
+      e.args.forEach((a) => { if (a !== handler) expr(a); });
+      if (handler) {
+        const f = handler.k === 'id' ? program.funcs.get(handler.name) : undefined;
+        if (!f || f.params.length) fail(`Isi terakhir ${e.name}() harus nama fungsi void tanpa isi kurung`, e.line);
+        handler.type = 'void';
+      }
       const m = METHODS[object.type][name];
       if (!m) fail(`"${base}" tidak punya perintah ${name}()`, e.line);
       if (e.args.length < m[0] || e.args.length > m[1]) fail(`Jumlah argumen ${e.name}() tidak sesuai`, e.line);
@@ -227,6 +253,8 @@ export function check(program: Program, board: Record<string, number>) {
     }
     e.args.forEach(expr);
     if (base === 'IrReceiver' || base === 'IrSender') needIr(e.line);
+    if (base === 'WiFi' && !program.includes.has('WiFi.h') && !program.includes.has('ESP8266WiFi.h'))
+      fail('Tambahkan #include <WiFi.h> (ESP32) atau <ESP8266WiFi.h> (NodeMCU) di baris paling atas', e.line);
     const b = BUILTINS[e.name];
     if (!b) fail(`Fungsi "${e.name}" tidak dikenal atau belum didukung simulator`, e.line);
     if (e.args.length < b[0] || e.args.length > b[1]) fail(`Jumlah argumen ${e.name}() tidak sesuai`, e.line);

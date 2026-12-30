@@ -1,9 +1,9 @@
 import { lex, SketchError, type Token } from './lexer.js';
 
-type Plain = 'void' | 'int' | 'uint' | 'short' | 'ushort' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT' | 'OLED' | 'IRrecv' | 'IRsend' | 'IRResults' | 'MPU';
+type Plain = 'void' | 'int' | 'uint' | 'short' | 'ushort' | 'long' | 'ulong' | 'byte' | 'char' | 'bool' | 'float' | 'String' | 'Servo' | 'LCD' | 'DHT' | 'OLED' | 'IRrecv' | 'IRsend' | 'IRResults' | 'MPU' | 'BT' | 'Web';
 /** `@Nama` = struct/class buatan sendiri, `*T` = pointer ke T */
 export type Type = Plain | `@${string}` | `*${string}`;
-export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT', 'OLED', 'IRrecv', 'IRsend', 'IRResults', 'MPU'];
+export const OBJECT_TYPES: Type[] = ['Servo', 'LCD', 'DHT', 'OLED', 'IRrecv', 'IRsend', 'IRResults', 'MPU', 'BT', 'Web'];
 
 export type Expr = { line: number; type?: Type } & (
   | { k: 'num'; v: number }
@@ -60,6 +60,7 @@ const TYPE_WORDS: Record<string, Type> = {
   char: 'char', String: 'String', short: 'short', word: 'uint', size_t: 'uint',
   Servo: 'Servo', LiquidCrystal_I2C: 'LCD', DHT: 'DHT', Adafruit_SSD1306: 'OLED',
   IRrecv: 'IRrecv', IRsend: 'IRsend', decode_results: 'IRResults', MPU6050: 'MPU',
+  BluetoothSerial: 'BT', WebServer: 'Web', ESP8266WebServer: 'Web', IPAddress: 'String',
   uint8_t: 'byte', int8_t: 'short', int16_t: 'short', uint16_t: 'ushort', int32_t: 'long', uint32_t: 'ulong',
 };
 const QUALIFIERS = ['const', 'static', 'volatile', 'unsigned', 'signed'];

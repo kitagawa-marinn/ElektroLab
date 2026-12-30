@@ -213,7 +213,7 @@ export const BOARDS: Record<BoardId, BoardSpec> = {
     id: 'esp32', name: 'ESP32 DevKit', short: 'ESP32', host: 'ESP32', logic: 3.3, adcMax: 4095, pinCount: 40,
     io: ESP_IO, pwm: ESP_IO.filter((n) => !ESP_INPUT_ONLY.includes(n)),
     analog: [2, 4, 12, 13, 14, 15, 25, 26, 27, 32, 33, 34, 35, 36, 39], inputOnly: ESP_INPUT_ONLY, sda: 'D21', scl: 'D22', ledBuiltin: 2,
-    constants: { LED_BUILTIN: 2, A0: 36, A3: 39, A4: 32, A5: 33, A6: 34, A7: 35 },
+    constants: { LED_BUILTIN: 2, A0: 36, A3: 39, A4: 32, A5: 33, A6: 34, A7: 35, T0: 4, T2: 2, T3: 15, T4: 13, T5: 12, T6: 14, T7: 27, T8: 33, T9: 32 },
     wideInt: true, pinName: gpioName,
     pinLabel: (n) => (n === '5V' ? 'VIN' : plain(n).replace(/^D(\d+)$/, 'GPIO$1')),
     body: SMALL_BODY, pins: ESP_PINS,

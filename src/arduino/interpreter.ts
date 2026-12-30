@@ -3,6 +3,7 @@ import { SketchError } from './lexer.js';
 import { OBJECT_TYPES, parse, type Decl, type Expr, type Func, type Program, type Stmt, type Type } from './parser.js';
 import { check, CONSTANTS } from './check.js';
 import { copyValue, Pointer, Struct, type Slot, type Value } from './values.js';
+import { readStream, type WebRequest } from './esp.js';
 
 const MAX_ARRAY = 4096;
 
@@ -47,6 +48,18 @@ export interface Host {
   detach(num: number): void;
   interruptNumber(pin: number): number;
   interrupts(on: boolean): void;
+  /** byte yang belum dibaca program dari Serial Monitor atau HP Bluetooth */
+  input(port: 'serial' | 'bt'): number[];
+  btBegin(name: string): void;
+  btPrint(text: string): void;
+  /** ledc*, mengembalikan nilai balik perintahnya */
+  ledc(method: string, args: number[]): number;
+  dacWrite(pin: number, value: number): void;
+  touchRead(pin: number): number;
+  wifi(method: string, text: string): number | string;
+  webBegin(port: number): void;
+  webNext(): WebRequest | null;
+  webReply(status: number, type: string, body: string, location: string | null): void;
 }
 
 /** yang dikeluarkan program saat berjalan: jeda (mikrodetik) atau 0 = satu langkah */
@@ -331,6 +344,43 @@ export function* execute(program: Program, host: Host): Run {
     return Array.isArray(v) || v instanceof Pointer ? v : type === 'String' ? String(v) : wrap(sized(type), Number(v));
   };
 
+  // rute web server dan permintaan yang sedang dilayani
+  const routes = new Map<string, Func>();
+  let notFound: Func | undefined;
+  let webPort = 80;
+  let visit: (WebRequest & { answered: boolean; location: string | null }) | null = null;
+
+  function* webCall(method: string, e: Call, args: Value[]): Run<Value> {
+    const text = (k: number) => (k < args.length ? format(args[k], e.args[k].type!) : '');
+    const handler = () => program.funcs.get((e.args[e.args.length - 1] as { name: string }).name)!;
+    switch (method) {
+      case 'on': routes.set(`${args.length > 2 ? Number(args[1]) : 0}:${text(0)}`, handler()); break;
+      case 'onNotFound': notFound = handler(); break;
+      case 'begin': host.webBegin(args.length ? Number(args[0]) : webPort); break;
+      case 'handleClient': {
+        yield 50;
+        const next = host.webNext();
+        if (!next) break;
+        visit = { ...next, answered: false, location: null };
+        const f = routes.get(`${next.method}:${next.path}`) ?? routes.get(`0:${next.path}`) ?? notFound;
+        if (f) yield* invoke(f, []);
+        if (!visit.answered) host.webReply(f ? 204 : 404, 'text/plain', f ? '' : 'Halaman tidak ditemukan', null);
+        visit = null;
+        break;
+      }
+      case 'send':
+        if (!visit || visit.answered) break;
+        visit.answered = true;
+        host.webReply(Number(args[0]), text(1) || 'text/plain', text(2), visit.location);
+        break;
+      case 'sendHeader': if (visit && text(0).toLowerCase() === 'location') visit.location = text(1); break;
+      case 'arg': return visit?.args[text(0)] ?? '';
+      case 'hasArg': return visit && Object.hasOwn(visit.args, text(0)) ? 1 : 0;
+      case 'uri': return visit?.path ?? '';
+    }
+    return 0;
+  }
+
   function* stringMethod(e: Call, args: Value[], env: Env): Run<Value> {
     const [base, method] = e.name.split('.');
     const target: Expr | undefined = e.target ?? { k: 'id', name: base, line: e.line };
@@ -353,7 +403,7 @@ export function* execute(program: Program, host: Host): Run {
       case 'endsWith': return s.endsWith(text) ? 1 : 0;
       case 'toInt': return Number.parseInt(s, 10) || 0;
       case 'toFloat': return Number.parseFloat(s) || 0;
-      case 'c_str': return s;
+      case 'c_str': case 'toString': return s;
       case 'concat': out = s + text; break;
       case 'toUpperCase': out = s.toUpperCase(); break;
       case 'toLowerCase': out = s.toLowerCase(); break;
@@ -366,16 +416,16 @@ export function* execute(program: Program, host: Host): Run {
   }
 
   /** sprintf sederhana: %d %i %u %ld %lu %s %c %x %X %%, dengan lebar dan angka 0 */
-  function printf(pattern: string, args: Value[], types: Type[]): string {
+  function printf(pattern: string, args: Value[], types: Type[], floats = false): string {
     let k = 0;
-    return pattern.replace(/%(-?)(0?)(\d{0,2})l?([diuscxXf%])/g, (_, left: string, zero: string, width: string, kind: string) => {
+    return pattern.replace(/%(-?)(0?)(\d{0,2})(?:\.(\d))?l?([diuscxXf%])/g, (_, left: string, zero: string, width: string, precision: string | undefined, kind: string) => {
       if (kind === '%') return '%';
       const v = args[k] ?? 0, type = types[k] ?? 'int';
       k++;
       let out: string;
       if (kind === 's') out = format(v, type);
       else if (kind === 'c') out = String.fromCharCode(Number(v) & 255);
-      else if (kind === 'f') out = '?'; // AVR asli juga tidak mendukung %f
+      else if (kind === 'f') out = floats ? Number(v).toFixed(precision ? Number(precision) : 2) : '?'; // AVR asli tidak mendukung %f
       else if (kind === 'x' || kind === 'X') out = (Number(v) >>> 0).toString(16);
       else out = String(Math.trunc(Number(v)));
       if (kind === 'X') out = out.toUpperCase();
@@ -412,7 +462,8 @@ export function* execute(program: Program, host: Host): Run {
       return 0;
     }
     const args: Value[] = [];
-    for (const a of e.args) args.push(yield* evaluate(a, env));
+    // nama fungsi yang dikirim ke server.on() tidak dihitung sebagai nilai
+    for (const a of e.args) args.push(a.k === 'id' && a.type === 'void' ? 0 : yield* evaluate(a, env));
     const n = args.map(Number);
     const [base, method] = e.name.split('.');
     const object = !e.target && method ? find(env, base) : undefined;
@@ -455,6 +506,20 @@ export function* execute(program: Program, host: Host): Run {
           yield 68_000;
         }
         return 0;
+      }
+      if (object.type === 'Web') return yield* webCall(method, e, args);
+      if (object.type === 'BT') {
+        if (method === 'begin') { host.btBegin(args.length ? format(args[0], e.args[0].type!) : 'ESP32'); return 1; }
+        if (method === 'hasClient') return 1;
+        if (method === 'end') return 0;
+        if (method === 'print' || method === 'println' || method === 'write') {
+          const sent = !args.length ? '' : method === 'write' ? String.fromCharCode(n[0] & 255)
+            : format(args[0], e.args[0].type!, args.length > 1 ? n[1] : undefined);
+          host.btPrint(sent + (method === 'println' ? '\n' : ''));
+          yield 100;
+          return 0;
+        }
+        return readStream(method, host.input('bt'), n);
       }
       if (object.type === 'MPU') {
         const value = host.mpu(method);
@@ -569,6 +634,26 @@ export function* execute(program: Program, host: Host): Run {
         return length;
       }
       case 'Serial.begin': return 0;
+      case 'Serial.available': case 'Serial.read': case 'Serial.peek': case 'Serial.readString': case 'Serial.readStringUntil':
+      case 'Serial.parseInt': case 'Serial.parseFloat': case 'Serial.flush': case 'Serial.setTimeout':
+        return readStream(method, host.input('serial'), n);
+      case 'Serial.write':
+        host.print(String.fromCharCode(n[0] & 255));
+        yield 100;
+        return 0;
+      case 'Serial.printf':
+        if (!host.wideInt) throw new SketchError('Serial.printf() hanya ada di board ESP dan sejenisnya. Pakai Serial.print().', e.line);
+        host.print(printf(format(args[0], e.args[0].type!), args.slice(1), e.args.slice(1).map((a) => a.type!), true));
+        yield 100;
+        return 0;
+      case 'ledcAttach': case 'ledcAttachChannel': case 'ledcSetup': case 'ledcAttachPin': case 'ledcWrite':
+      case 'ledcWriteTone': case 'ledcDetach': case 'ledcDetachPin': return host.ledc(e.name, n);
+      case 'dacWrite': host.dacWrite(n[0], n[1]); return 0;
+      case 'touchRead': yield 500; return host.touchRead(n[0]);
+      case 'WiFi.begin': case 'WiFi.mode': case 'WiFi.status': case 'WiFi.localIP': case 'WiFi.softAP': case 'WiFi.softAPIP':
+      case 'WiFi.disconnect': case 'WiFi.RSSI': case 'WiFi.SSID': case 'WiFi.setHostname':
+        if (e.name === 'WiFi.status') yield 10;
+        return host.wifi(method, args.length ? format(args[0], e.args[0].type!) : '');
       case 'Serial.print':
       case 'Serial.println': {
         const text = args.length ? format(args[0], e.args[0].type!, args.length > 1 ? n[1] : undefined) : '';
@@ -655,6 +740,7 @@ export function* execute(program: Program, host: Host): Run {
         const args: number[] = [];
         for (const a of d.args ?? []) args.push(Number(yield* evaluate(a, env)));
         if (type === 'IRsend' && args.length) host.irBegin('send', args[0]);
+        if (type === 'Web' && args.length) webPort = args[0];
         if (type === 'OLED' && (args[0] !== 128 || args[1] !== 64))
           throw new SketchError('Simulator hanya punya OLED 128x64: tulis display(128, 64, &Wire, -1)', d.line);
         // layar yang dideklarasikan di dalam fungsi tetap layar yang sama tiap dipanggil

@@ -281,7 +281,7 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
     const key = `ard:${board.pinName(pin)}`;
     if (touched.has(find(key))) { pinNodes.push({ pin, n: node(key) }); continue; }
     const p = pins[pin];
-    const duty = p.mode === 'OUTPUT' ? p.pwm ?? p.value : p.mode === 'INPUT_PULLUP' ? 1 : 0;
+    const duty = p.mode === 'OUTPUT' ? p.dac ?? p.pwm ?? p.value : p.mode === 'INPUT_PULLUP' ? 1 : 0;
     floating.set(find(key), duty * board.logic);
   }
 
@@ -313,8 +313,8 @@ export function solve(parts: Part[], pins: PinState[], burned: ReadonlySet<strin
       const p = pins[pin];
       let branch: Branch;
       if (p.mode === 'OUTPUT') {
-        const high = p.pwm !== null ? p.pwm > t : p.value === 1;
-        branch = { a: n, b: -1, g: 1 / R_PIN, j: high ? -board.logic / R_PIN : 0 };
+        const level = p.dac ?? (p.pwm !== null ? Number(p.pwm > t) : p.value);
+        branch = { a: n, b: -1, g: 1 / R_PIN, j: (-level * board.logic) / R_PIN };
       } else if (p.mode === 'INPUT_PULLUP') {
         branch = { a: n, b: -1, g: 1 / R_PULLUP, j: -board.logic / R_PULLUP };
       } else {

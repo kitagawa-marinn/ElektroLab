@@ -33,6 +33,7 @@ export function mergeLive(prev: Live, next: Live, probe: string | null): Live | 
     engaged: keepSet(prev.engaged, next.engaged),
     angles: keepMap(prev.angles, next.angles, (a, b) => near(a, b, 0.5)),
     screens: keepMap(prev.screens, next.screens, sameScreen),
+    virtual: JSON.stringify(prev.virtual) === JSON.stringify(next.virtual) ? prev.virtual : next.virtual,
     warnings: prev.warnings.join('\n') === next.warnings.join('\n') ? prev.warnings : next.warnings,
   };
   const changed = (Object.keys(out) as (keyof Live)[]).some((k) => k !== 'volt' && out[k] !== prev[k])
