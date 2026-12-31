@@ -33,15 +33,22 @@ npm run build    # hasil: dist/index.html
 ## Deploy (Vercel)
 
 1. Hubungkan repo ke proyek Vercel. `api/kelas.ts` otomatis menjadi fungsi server.
-2. Buat Blob store dengan akses **private** dan sambungkan ke proyek, lalu deploy ulang.
-3. Buka `/api/kelas`. Jawaban `{"ok":true,...}` berarti penyimpanan bekerja.
+2. Buat proyek Supabase, jalankan `supabase/skema.sql` di SQL Editor, lalu isi variabel lingkungan
+   `SUPABASE_URL` (alamat proyek) dan `SUPABASE_SECRET_KEY` (kunci `sb_secret_...`, jangan pernah
+   ditaruh di kode atau di browser) di proyek Vercel, lalu deploy ulang.
+3. Buka `/api/kelas`. Jawaban `{"ok":true,...,"penyimpanan":"supabase"}` berarti penyimpanan bekerja.
+
+Tanpa kedua variabel itu, penyimpanan memakai Vercel Blob privat (`"penyimpanan":"blob"`).
+Jika keduanya ada bersama Blob store, data kelas lama di Blob disalin sekali ke Supabase saat pertama
+kali dipakai. Salinan di Blob tidak diperbarui lagi; penghapusan siswa atau kelas menghapus keduanya.
 
 ### Kuota
 
-Pada paket Hobby, Vercel Blob memberi 2.000 operasi tulis/daftar per bulan. Jika habis, penyimpanan
-tidak bisa diakses sampai 30 hari. Perkiraan kasar: satu kelas berisi 30 siswa yang menyelesaikan
-semua misi memakai sekitar 500 operasi. Untuk pemakaian banyak kelas, pindahkan `server/store.ts`
-ke database, atau naikkan paket. Batas permintaan di kode hanya berlaku per instance server.
+- Paket gratis Supabase: database 500 MB, tanpa batas jumlah permintaan, tetapi proyek **dijeda setelah
+  1 minggu tanpa aktivitas** (menu Kelas berhenti sampai proyek dipulihkan dari dashboard) dan tidak ada
+  cadangan otomatis.
+- Vercel Blob paket Hobby: 2.000 operasi tulis/daftar per bulan, kira-kira 4 kelas berisi 30 siswa.
+- Batas permintaan di kode hanya berlaku per instance server.
 
 ## Isi proyek
 
@@ -54,6 +61,7 @@ ke database, atau naikkan paket. Batas permintaan di kode hanya berlaku per inst
 | `src/ui` | panel misi, editor kode, inspektur, katalog, halaman kelas |
 | `src/account` | sesi masuk dan panggilan ke server |
 | `server`, `api` | akun kelas, penilaian ulang, penyimpanan |
+| `supabase` | skema tabel penyimpanan |
 
 ## Data siswa
 
